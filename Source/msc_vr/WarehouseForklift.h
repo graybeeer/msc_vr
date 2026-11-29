@@ -238,7 +238,7 @@ private:
  void InitializePhysicalRig();
  void UpdatePhysicalRig(float Dt);
  bool CommandDrive(float Speed,float Curvature,float Dt);
- bool CommandTurn(float YawRate,float Dt);
+ bool CommandTurn(float YawRate,float Dt,float RemainingDegrees=-1.f);
  void BrakeDrive();
  UPROPERTY(Transient) TObjectPtr<AActor> RemoteOperator;
  float RemoteForward=0,RemoteSteering=0,RemoteLift=0;
@@ -247,7 +247,7 @@ private:
  double LastRemoteInputTime=0;
  bool bReplanAfterRemote=false;
  void AdvanceRemote(float Dt);
- bool RemotePoseClear(const FTransform& Pose);
+ bool RemotePoseClear(const FTransform& Pose,float RemainingDegrees);
  bool PhysicalPoseClear(const FTransform& Pose,bool CheckTranslation=false) const;
  bool WheelBearingOnFloor(UStaticMeshComponent* Wheel,UPrimitiveComponent* Surface,
   const FTransform& Candidate,const TArray<AActor*>& Ignored,bool bPublishedSupportOnly=false) const;
@@ -261,6 +261,9 @@ private:
  bool bFloorTransfer=false;
  TOptional<FTransform> ElevatorQueuePose;
  double NextElevatorRouteAttemptAt=0.0;
+ TOptional<float> PlannedRackLoadYaw;
+ FString RackRealignJobId;
+ int32 RackRealignCount=0;
  void AdvanceAutonomy(float Dt);
  void ToggleAutonomy();
  void TransitionAI(EWarehouseAIState Next,const FString& Message);

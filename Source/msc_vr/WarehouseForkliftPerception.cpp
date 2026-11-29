@@ -4,6 +4,7 @@
 #include "WarehousePhysics.h"
 #include "WarehousePerformance.h"
 #include "WarehousePallet.h"
+#include "WarehouseCargo.h"
 #include "WarehouseFleetCoordinator.h"
 #include "WarehouseElevator.h"
 #include "Components/StaticMeshComponent.h"
@@ -73,6 +74,23 @@ bool PointCloudOverlapsPart(const FAgvObservedObstacle& Obstacle,UStaticMeshComp
  return false;
 }
 
+constexpr float LowCargoBaseCm=30.f;
+constexpr float LowCargoTopCm=40.f;
+
+bool IsLowCargoObservation(const FBox& Bounds,float FloorZ)
+{
+ return Bounds.IsValid && Bounds.Min.Z>=FloorZ-2.f && Bounds.Min.Z<=FloorZ+LowCargoBaseCm &&
+  Bounds.Max.Z<=FloorZ+LowCargoTopCm;
+}
+
+FVector ProjectLowCargoPoint(FVector Point,const FBox& Swept,float FloorZ)
+{
+ // When the returned point lies above the entire low part, represent the
+ // column below it at the part's height. Preserve the measured X/Y.
+ if (Point.Z>Swept.Max.Z) Point.Z=FMath::Max(FloorZ,Swept.GetCenter().Z);
+ return Point;
+}
+
 bool SeparatingFromMeasuredPoint(const UBodySetup* Shape,FVector Point,const FTransform& Start,FVector Delta)
 {
  if (Delta.IsNearlyZero()) return true;
@@ -125,6 +143,21 @@ int32 ClearMeasuredRetreatPrefix(const UBodySetup* Shape,FVector Point,const FTr
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWarehouseObservedLowCargoTest,"Warehouse.Navigation.ObservedLowCargo",
+ EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FWarehouseObservedLowCargoTest::RunTest(const FString& Parameters)
+{
+ const FBox ForkSweep(FVector(0,-6,3),FVector(60,6,11));
+ const FVector Top(30,3,20);
+ TestFalse(TEXT("Raw top return misses a low tine"),ForkSweep.IsInsideOrOn(Top));
+ TestTrue(TEXT("Low observed carton is a projection candidate"),IsLowCargoObservation(FBox(Top-FVector(2,2,0),Top+FVector(2,2,1)),0));
+ TestTrue(TEXT("Point under measured carton top reaches the tine"),ForkSweep.IsInsideOrOn(ProjectLowCargoPoint(Top,ForkSweep,0)));
+ TestFalse(TEXT("Projection keeps horizontal space to pass"),ForkSweep.IsInsideOrOn(ProjectLowCargoPoint(Top+FVector(0,10,0),ForkSweep,0)));
+ TestFalse(TEXT("An object with a high overhang is excluded"),IsLowCargoObservation(FBox(Top,Top+FVector(5,5,70)),0));
+ TestFalse(TEXT("A carton on an upper shelf is excluded"),IsLowCargoObservation(FBox(Top+FVector(0,0,100),Top+FVector(5,5,110)),0));
+ return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWarehouseSkewedPalletRetreatTest,"Warehouse.Navigation.SkewedPalletRetreat",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWarehouseSkewedPalletRetreatTest::RunTest(const FString& Parameters)
@@ -505,7 +538,12 @@ bool AWarehouseForklift::PerceivedMotionClear(UStaticMeshComponent* Part,FVector
   return false;
  };
  FAgvObstacleIndices Candidates;
- SensorKit->FindObservedCandidates(Swept,Candidates);
+ const float FloorZ=FloorBase(GetActorLocation().Z);
+ const bool CheckLowCargo=!Delta.IsNearlyZero() && FMath::IsNearlyZero(Delta.Z) &&
+  Swept.Max.Z<FloorZ+LowCargoTopCm && Swept.Max.Z>=FloorZ;
+ FBox ObservedQuery=Swept;
+ if (CheckLowCargo) ObservedQuery.Max.Z=FMath::Max(ObservedQuery.Max.Z,double(FloorZ+LowCargoBaseCm));
+ SensorKit->FindObservedCandidates(ObservedQuery,Candidates);
  const bool RackInsertion=ActiveJob.bRackDestination && (AIState==EWarehouseAIState::AlignUnload || AIState==EWarehouseAIState::LowerLoad);
  const bool CheckLoadedRetreat=bLoadedRetreat && bSupportingPallet && Part->GetOwner()==TargetPallet.Get();
  if (RackInsertion) AddObservedPalletCandidates(SensorKit,SensorObservedPalletModels,Swept,Candidates);
@@ -521,9 +559,12 @@ bool AWarehouseForklift::PerceivedMotionClear(UStaticMeshComponent* Part,FVector
     if (ObservedPalletOverlapsPart(*PalletPose,Part,Pose))
      return Reject(Obstacle,FVector::ZeroVector,TEXT("OBSERVED_PALLET_CATALOG"),0,0,Pose);
    }
-  if (!Obstacle.WorldBounds.Intersect(Swept)) continue;
-  for (const FVector& Point : Obstacle.WorldPoints) if (Swept.IsInsideOrOn(Point))
+  const bool ProjectCargo=CheckLowCargo && Cast<AWarehouseCargo>(Obstacle.Actor.Get()) && IsLowCargoObservation(Obstacle.WorldBounds,FloorZ);
+  if (!ProjectCargo && !Obstacle.WorldBounds.Intersect(Swept)) continue;
+  for (const FVector& Measured : Obstacle.WorldPoints)
   {
+   const FVector Point=ProjectCargo ? ProjectLowCargoPoint(Measured,Swept,FloorZ) : Measured;
+   if (!Swept.IsInsideOrOn(Point)) continue;
    const float InitialDistance=Shape->GetShortestDistanceToPoint(Point,Start,true);
    float LastDistance=InitialDistance;
    const bool InitiallyOverlapping=LastDistance<=2.f;
@@ -533,7 +574,7 @@ bool AWarehouseForklift::PerceivedMotionClear(UStaticMeshComponent* Part,FVector
     if (CheckLoadedRetreat && IsObservedPallet(Obstacle))
      ClearedStep=ClearMeasuredRetreatPrefix(Shape,Point,Start,Delta,Steps,LastDistance);
     if (ClearedStep==0)
-     return Reject(Obstacle,Point,TEXT("INITIAL_POINT_NOT_SEPARATING"),InitialDistance,Shape->GetShortestDistanceToPoint(Point,End,true),End);
+     return Reject(Obstacle,Measured,TEXT("INITIAL_POINT_NOT_SEPARATING"),InitialDistance,Shape->GetShortestDistanceToPoint(Point,End,true),End);
    }
    bool Cleared=!InitiallyOverlapping || ClearedStep>0;
    for (int32 I=ClearedStep+1;I<=Steps;++I)
@@ -543,7 +584,7 @@ bool AWarehouseForklift::PerceivedMotionClear(UStaticMeshComponent* Part,FVector
     // Separation is scoped to this exact initial measured point. It cannot
     // exempt a new point/obstacle, deepen contact, or permit re-entry later.
     if (Distance<=2.f && (Cleared || Distance<LastDistance-.05f))
-     return Reject(Obstacle,Point,!InitiallyOverlapping ? TEXT("NEW_MEASURED_POINT") :
+     return Reject(Obstacle,Measured,!InitiallyOverlapping ? (Point==Measured ? TEXT("NEW_MEASURED_POINT") : TEXT("NEW_LOW_CARGO_POINT")) :
       Cleared ? TEXT("REENTERED_INITIAL_POINT") : TEXT("DEEPENING_INITIAL_POINT"),InitialDistance,Distance,Pose);
     if (Distance>2.f) Cleared=true;
     LastDistance=Distance;

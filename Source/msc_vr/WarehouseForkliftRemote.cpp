@@ -166,7 +166,7 @@ bool AWarehouseForklift::UpdateLoadSupport(float Dt)
  return LostSupportSeconds<=.5f;
 }
 
-bool AWarehouseForklift::RemotePoseClear(const FTransform& Pose)
+bool AWarehouseForklift::RemotePoseClear(const FTransform& Pose,float RemainingDegrees)
 {
  if (IsRemoteControlled()) return true;
  const float StepYaw=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,Pose.Rotator().Yaw);
@@ -184,6 +184,9 @@ bool AWarehouseForklift::RemotePoseClear(const FTransform& Pose)
  {
   const FVector Pivot=(Wheels[1]->GetComponentLocation()+Wheels[2]->GetComponentLocation())*.5f;
   HorizonYaw=FMath::Clamp(StepYaw*1.1f/FMath::Max(.008f,GetWorld()->GetDeltaSeconds()),-35.f,35.f);
+  // Keep the immediate physics step even when the route heading is closer.
+  if (RemainingDegrees>=0.f)
+   HorizonYaw=FMath::Sign(HorizonYaw)*FMath::Min(FMath::Abs(HorizonYaw),FMath::Max(RemainingDegrees,FMath::Abs(StepYaw)));
   for (float Alpha=.2f;Alpha<=1.001f;Alpha+=.2f)
   {
    const FQuat Turn(FVector::UpVector,FMath::DegreesToRadians(HorizonYaw*Alpha));
@@ -193,8 +196,8 @@ bool AWarehouseForklift::RemotePoseClear(const FTransform& Pose)
   }
  }
  if (!bTurnObstacleClear && SensorMode==EWarehouseSensorMode::Autonomous && bRouteTurning)
-  UE_LOG(LogTemp,Log,TEXT("AGV_TURN_CLEARANCE_BLOCK %s pose=%s forecast=%s requested=%.2f"),
-   *VehicleName,*GetActorTransform().ToString(),*LastCandidate.ToString(),HorizonYaw);
+  UE_LOG(LogTemp,Log,TEXT("AGV_TURN_CLEARANCE_BLOCK %s pose=%s forecast=%s requested=%.2f remaining=%.2f"),
+   *VehicleName,*GetActorTransform().ToString(),*LastCandidate.ToString(),HorizonYaw,RemainingDegrees);
  if ((AIState==EWarehouseAIState::NavigateCharge || AIState==EWarehouseAIState::DockCharge) && FParse::Param(FCommandLine::Get(),TEXT("DriveDiagnostics")))
   UE_LOG(LogTemp,Log,TEXT("AGV_CHARGE_TURN_SCAN %s clear=%d stepYaw=%.4f horizonYaw=%.4f candidate=%s routeGoal=%s route=%d/%d snapshot=%d"),
    *VehicleName,bTurnObstacleClear,StepYaw,HorizonYaw,*LastCandidate.ToString(),

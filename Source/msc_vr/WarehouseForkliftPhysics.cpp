@@ -225,7 +225,7 @@ bool AWarehouseForklift::CommandDrive(float Speed,float Curvature,float Dt)
  return true;
 }
 
-bool AWarehouseForklift::CommandTurn(float YawRate,float Dt)
+bool AWarehouseForklift::CommandTurn(float YawRate,float Dt,float RemainingDegrees)
 {
  if (!bPhysicsReady || !FMath::IsFinite(YawRate) || !ClearToMove(FVector::ZeroVector,false)) { BrakeDrive(); return false; }
  const float Limit=FMath::DegreesToRadians(bSupportingPallet ? 20.f : 30.f);
@@ -235,7 +235,7 @@ bool AWarehouseForklift::CommandTurn(float YawRate,float Dt)
  const FVector Pivot=(Wheels[1]->GetComponentLocation()+Wheels[2]->GetComponentLocation())*.5f;
  const FQuat Rotation(FVector::UpVector,Rate*FMath::Max(.008f,Dt));
  const FVector Next=Pivot+Rotation.RotateVector(GetActorLocation()-Pivot);
- if (!RemotePoseClear(FTransform(Rotation*GetActorQuat(),Next))) { StopFor(TEXT("OBSTACLE / TURN CLEARANCE")); return false; }
+ if (!RemotePoseClear(FTransform(Rotation*GetActorQuat(),Next),RemainingDegrees)) { StopFor(TEXT("OBSTACLE / TURN CLEARANCE")); return false; }
  DesiredDriveSpeed=0;
  DesiredTurnRate=Rate;
  return true;

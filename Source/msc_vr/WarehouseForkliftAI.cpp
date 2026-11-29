@@ -239,12 +239,17 @@ FTransform AWarehouseForklift::PalletApproach(const FTransform& Pose,float Dista
 {
  // Task/observed pallet poses stay in their original frame. Entry selection
  // changes the truck pose only; known carried-load geometry sets the drop heading.
+ const float Floor=FloorBase(Pose.GetLocation().Z);
+ const bool HasLoad=!Pickup && bSupportingPallet && IsValid(TargetPallet);
+ const FTransform Relative=HasLoad ? TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()) : FTransform::Identity;
+ const bool ElevatedRack=HasLoad && ActiveJob.bRackDestination && Pose.GetLocation().Z-Floor>5.f;
+ const float LoadYaw=Relative.Rotator().Yaw;
  const float Offset=Pickup ? PickupEntryQuarterTurns*90.f :
-  RackDeliveryQuarterTurns*90.f+(bSupportingPallet && IsValid(TargetPallet) ? -90.f*FMath::RoundToInt(
-   TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()).Rotator().Yaw/90.f) : 0.f);
+  RackDeliveryQuarterTurns*90.f-(ElevatedRack ? LoadYaw : 90.f*FMath::RoundToInt(LoadYaw/90.f));
  const FRotator Rotation(0,Pose.Rotator().Yaw+Offset,0);
  FVector Point=Pose.GetLocation()-Rotation.Vector()*Distance;
- Point.Z=FloorBase(Pose.GetLocation().Z);
+ if (ElevatedRack) Point-=Rotation.RotateVector(FVector(0,Relative.GetLocation().Y,0));
+ Point.Z=Floor;
  return FTransform(Rotation,Point);
 }
 bool AWarehouseForklift::PlanPickupApproach()
@@ -361,6 +366,7 @@ bool AWarehouseForklift::PlanDeliveryApproach()
  // Keep the last usable face for recovery if none of the new candidates connects.
  const int32 PreviousFace=RackDeliveryQuarterTurns;
  RackDeliveryQuarterTurns=0;
+ PlannedRackLoadYaw.Reset();
  if (!ActiveJob.bRackDestination || ActiveJob.Destination.GetLocation().Z-FloorBase(ActiveJob.Destination.GetLocation().Z)<=5.f)
  {
   const bool Outbound=ActiveJob.SourceSystem==TEXT("FMS-COMPUTER");
@@ -382,12 +388,12 @@ bool AWarehouseForklift::PlanDeliveryApproach()
  }
  const FTransform Start=NavigationTransform();
  TArray<int32> Faces{0,1,2,3};
- const float CarriedYaw=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()).Rotator().Yaw;
  auto Cost=[&](int32 Face)
  {
-  const float Yaw=ActiveJob.Destination.Rotator().Yaw+Face*90.f-90.f*FMath::RoundToInt(CarriedYaw/90.f);
-  return FVector::Dist2D(Start.GetLocation(),ActiveJob.Destination.GetLocation()-FRotator(0,Yaw,0).Vector()*220.f)+
-   FMath::Abs(FMath::FindDeltaAngleDegrees(Start.Rotator().Yaw,Yaw))*2.f;
+  TGuardValue<int32> CandidateFace(RackDeliveryQuarterTurns,Face);
+  const FTransform Goal=PalletApproach(ActiveJob.Destination,220);
+  return FVector::Dist2D(Start.GetLocation(),Goal.GetLocation())+
+   FMath::Abs(FMath::FindDeltaAngleDegrees(Start.Rotator().Yaw,Goal.Rotator().Yaw))*2.f;
  };
  Faces.StableSort([&](int32 A,int32 B) { return Cost(A)<Cost(B); });
  for (int32 Face:Faces)
@@ -395,6 +401,7 @@ bool AWarehouseForklift::PlanDeliveryApproach()
   RackDeliveryQuarterTurns=Face;
   if (!RackApproachClear(ActiveJob.Destination,false)) continue;
   if (!PlanAutonomousRoute(PalletApproach(ActiveJob.Destination,220))) continue;
+  PlannedRackLoadYaw=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()).Rotator().Yaw;
   ReportJob(TEXT("DELIVERY_ENTRY_SELECTED"),FString::Printf(TEXT("Rack pallet orientation %d degrees; vehicle heading %.1f"),Face*90,PalletApproach(ActiveJob.Destination,220).Rotator().Yaw));
   return true;
  }
@@ -994,7 +1001,7 @@ bool AWarehouseForklift::FollowRoute(float Speed,float Dt)
   if (!bRouteTurning && FMath::Abs(CurrentSpeedCm)>1.f) return false;
   bRouteTurning=true;
   if (FMath::Abs(Angle)>HeadingTolerance)
-  { CommandTurn(FMath::Sign(Angle)*FMath::Clamp(FMath::Abs(Angle)*2.f,.02f,WarehouseWorkTurn(.15f)),Dt);return false; }
+  { CommandTurn(FMath::Sign(Angle)*FMath::Clamp(FMath::Abs(Angle)*2.f,.02f,WarehouseWorkTurn(.15f)),Dt,FMath::RadiansToDegrees(FMath::Abs(Angle)));return false; }
   if (FMath::Abs(CurrentSpeedCm)>1.f) return false;
   if (ChassisBody && FMath::Abs(ChassisBody->GetPhysicsAngularVelocityInDegrees().Z)>.5f) return false;
   bRouteTurning=false;
@@ -1092,7 +1099,7 @@ bool AWarehouseForklift::FollowRoute(float Speed,float Dt)
   if (!bRouteTurning && FMath::Abs(CurrentSpeedCm)>=1.f) return false;
   bRouteTurning=true;
   if (FMath::Abs(HeadingError)>=HeadingTolerance)
-  { CommandTurn(FMath::Sign(HeadingError)*FMath::Clamp(FMath::Abs(HeadingError)*2.f,.02f,WarehouseWorkTurn(.2f)),Dt);return false; }
+  { CommandTurn(FMath::Sign(HeadingError)*FMath::Clamp(FMath::Abs(HeadingError)*2.f,.02f,WarehouseWorkTurn(.2f)),Dt,FMath::RadiansToDegrees(FMath::Abs(HeadingError)));return false; }
   if (FMath::Abs(CurrentSpeedCm)>=1.f) return false;
   if (ChassisBody && FMath::Abs(ChassisBody->GetPhysicsAngularVelocityInDegrees().Z)>=.5f) return false;
   bRouteTurning=false;
@@ -1117,7 +1124,7 @@ bool AWarehouseForklift::FollowRoute(float Speed,float Dt)
    if (SegmentEnd==PlannedRoute.Num()-1) return true;
    RouteIndex=SegmentEnd+1;return false;
   }
-  CommandTurn(FMath::Sign(HeadingError)*FMath::Clamp(FMath::Abs(HeadingError)*2.f,.02f,WarehouseWorkTurn(.15f)),Dt);
+  CommandTurn(FMath::Sign(HeadingError)*FMath::Clamp(FMath::Abs(HeadingError)*2.f,.02f,WarehouseWorkTurn(.15f)),Dt,FMath::RadiansToDegrees(FMath::Abs(HeadingError)));
   return false;
  }
  // A force-driven vehicle can overshoot. Brake and plan a short reverse
@@ -1904,6 +1911,20 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   }
   // Follow the sensed load position; contact can shift it along the tines.
   // Correct by driving the vehicle, without repositioning the physical pallet.
+  if (PlannedRackLoadYaw.IsSet() && ActiveJob.bRackDestination && DropHeight>5.f && !bRouteStarted && LiftOffset<=20.f)
+  {
+   if (RackRealignJobId!=ActiveJob.JobId) { RackRealignJobId=ActiveJob.JobId;RackRealignCount=0; }
+   const float LoadYaw=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()).Rotator().Yaw;
+   if (RackRealignCount<2 && FMath::Abs(FMath::FindDeltaAngleDegrees(LoadYaw,PlannedRackLoadYaw.GetValue()))>2.f &&
+       FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,PalletApproach(ActiveJob.Destination,220).Rotator().Yaw))>2.f)
+   {
+    ++RackRealignCount;
+    UE_LOG(LogTemp,Log,TEXT("AGV_DROP_STANDOFF_REALIGN %s try=%d load_yaw=%.2f planned_load_yaw=%.2f"),
+     *VehicleName,RackRealignCount,LoadYaw,PlannedRackLoadYaw.GetValue());
+    Next(EWarehouseAIState::PlanDelivery,TEXT("LOAD SHIFTED ON FORKS - REALIGN DROP APPROACH"));
+    break;
+   }
+  }
   if (!LiftTo(DropHeight+10.5f)) break;
   TArray<AActor*> FloorLoads{TargetPallet};
   for (AActor* Cargo : CarriedCargo) FloorLoads.Add(Cargo);
