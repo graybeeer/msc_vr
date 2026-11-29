@@ -53,7 +53,12 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  }
  // A hybrid route is not tied to the lanes and can meet something the sensors could not see when it was planned.
  // Route around it from where the vehicle stands: backing away blindly once ended up against a pallet behind it (2026-10-30).
- if ((Reason==TEXT("OBSTACLE ON ROUTE") || Reason==TEXT("OBSTACLE / TURN CLEARANCE")) && TryHybridReplanHere(From)) return true;
+ const bool RouteBlocked=Reason==TEXT("OBSTACLE ON ROUTE") || Reason==TEXT("OBSTACLE / TURN CLEARANCE");
+ const bool PickupDepartureBlocked=RouteBlocked && From==EWarehouseAIState::NavigatePickup &&
+  SensorMode==EWarehouseSensorMode::Autonomous && !bSupportingPallet && (HybridRouteReplans>0 || ObservedRouteReplans>0) &&
+  !PlannedRoute.IsEmpty() && PlannedRoute[0].EscapeOrigin.IsSet() &&
+  FVector::DistSquared2D(GetActorLocation(),PlannedRoute[0].EscapeOrigin.GetValue())<FMath::Square(FWarehouseRoutePoint::EscapeRadiusCm);
+ if (RouteBlocked && !PickupDepartureBlocked && TryHybridReplanHere(From)) return true;
  bool AlignmentRetry=false;
  const bool RaisedRackAlignment=From==EWarehouseAIState::AlignVehicle && IsValid(TargetPallet) &&
   bObservedTargetValid && ObservedPallet.GetLocation().Z-FloorBase(ObservedPallet.GetLocation().Z)>5.f;
@@ -78,7 +83,7 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  const bool ObservedPickupBlocked=SensorMode==EWarehouseSensorMode::Autonomous && !bSupportingPallet && IsValid(TargetPallet) &&
   ((From==EWarehouseAIState::NavigatePickup && (Reason==TEXT("OBSTACLE ON ROUTE") ||
     Reason==TEXT("OBSTACLE / NO CLEAR ROUTE TO OBSERVED PALLET"))) || FailedPickupRoute);
- if (ObservedPickupBlocked)
+ if (ObservedPickupBlocked && !PickupDepartureBlocked)
  {
   // Sensor route updates have their own bounded budget. They must not spend
   // the retries reserved for actual contact and fork insertion recovery.
@@ -113,7 +118,9 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
   bObservedPickupEscape=false;
  }
  if (RecoveryAttempts>=3 || (bRetryInsertion && ForkInsertionRetries>=3))
- { RecoveryFault(TEXT("RECOVERY LIMIT - CHECK PALLET / CLEAR SPACE"),TEXT("복구를 3회 시도했지만 이동·포크 삽입에 실패했습니다.")); return false; }
+ { RecoveryFault(TEXT("RECOVERY LIMIT - CHECK PALLET / CLEAR SPACE"),FloorAlignmentRetry ?
+   TEXT("하역 칸에 화물을 맞추지 못했습니다. 하역 칸 주변 공간과 팔레트 방향을 확인해 주세요.") :
+   TEXT("복구를 3회 시도했지만 이동·포크 삽입에 실패했습니다.")); return false; }
  if ((FailedDeliveryRoute || (FailedPickupRoute && IsValid(TargetPallet) && !ObservedPickupBlocked)) &&
      PlanRecoveryDetour(PalletApproach(FailedPickupRoute ? TaskSourcePose() : ActiveJob.Destination,220,FailedPickupRoute)))
  {
@@ -125,6 +132,7 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
   return true;
  }
  bRecoveryNeedsRoute=true;
+ bFloorAlignmentRecovery=FloorAlignmentRetry;
  RecoveryResume=From;
  if (bRetryInsertion)
  {
@@ -201,9 +209,10 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  RecoveryStart=GetActorLocation();
  // A missing delivery route after rack withdrawal is not an inward contact.
  // Keep clearing the source rack instead of undoing the last reverse into it.
- RecoveryDirection=bRetryInsertion || RaisedRackAlignment || From==EWarehouseAIState::WithdrawFork || FailedDeliveryRoute || FloorAlignmentRetry ? -1.f : -LastDriveDirection;
+ RecoveryDirection=bRetryInsertion || RaisedRackAlignment || From==EWarehouseAIState::WithdrawFork || FailedDeliveryRoute ||
+  FloorAlignmentRetry || PickupDepartureBlocked ? -1.f : -LastDriveDirection;
  if (ChargerForwardRecovery) RecoveryDirection=1.f;
- RecoveryDistance=bSupportingPallet ? 150.f : 200.f;
+ RecoveryDistance=PickupDepartureBlocked ? 120.f : bSupportingPallet ? 150.f : 200.f;
  // "Away from where it was driving" is not always away from what stopped it: a vehicle reversing past a pallet with its forks
  // beside it pushed that pallet round while backing off forward (2026-10-31). Take the way that is actually free of what was sensed.
  if (SensorMode==EWarehouseSensorMode::Autonomous && !bRetryInsertion && !RaisedRackAlignment && !ChargerForwardRecovery && !FloorAlignmentRetry && From!=EWarehouseAIState::WithdrawFork)
@@ -285,7 +294,9 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
   {
    const float Next=FMath::Min(RecoveryDistance,Free+10.f);
    FTransform Pose=Start;Pose.AddToTranslation(Away*Next);
-   if ((!NavigationClear(Pose) && !PhysicalPoseClear(Pose,true)) ||
+   const bool Clear=FloorAlignmentRetry || PickupDepartureBlocked ? PhysicalPoseClear(Pose,true) :
+    NavigationClear(Pose) || PhysicalPoseClear(Pose,true);
+   if (!Clear ||
        (FleetCoordinator && !FleetCoordinator->PlanningClear(this,Envelope.TransformBy(Pose.ToMatrixWithScale())))) break;
    Free=Next;
   }
@@ -300,6 +311,8 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
    return false;
   }
  }
+ if (PickupDepartureBlocked)
+  UE_LOG(LogTemp,Log,TEXT("AGV_PICKUP_DEPARTURE_WITHDRAW %s direction=%.0f distance=%.0f"),*VehicleName,RecoveryDirection,RecoveryDistance);
  TransitionAI(bRetryInsertion ? EWarehouseAIState::RecoverLower : EWarehouseAIState::RecoverWithdraw,
   FString::Printf(TEXT("RECOVERY %d/3: %s - WITHDRAW / REALIGN"),RecoveryAttempts,*Reason));
  ReportJob(TEXT("RECOVERY"),Reason);
@@ -408,7 +421,7 @@ void AWarehouseForklift::AdvanceRecovery(float Dt)
    TransitionAI(RecoveryResume,TEXT("RETRY - DETECT CURRENT PALLET POSE"));
   }
   else if (!bRecoveryNeedsRoute) TransitionAI(RecoveryResume,TEXT("RESUME AFTER CONTACT WITHDRAWAL"));
-  else if (PlanRecoveryDetour(RecoveryGoal))
+  else if (PlanRecoveryDetour(bFloorAlignmentRecovery ? FloorDockPose(155.f) : RecoveryGoal))
   {
    TransitionAI(RecoveryResume,TEXT("DETOUR FOUND - RESUME WORK ORDER"));
    bRouteStarted=true;

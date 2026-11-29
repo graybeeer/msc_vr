@@ -305,6 +305,7 @@ private:
  float LostSupportSeconds = 0;
  float LiftInitialHeight=0,LiftProgressHeight=0,LiftProgressAt=0;
  FTransform PalletApproach(const FTransform& PalletPose,float Distance,bool Pickup=false) const;
+ FTransform FloorDockPose(float Standoff=0.f) const;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Autonomy",meta=(AllowPrivateAccess="true")) int32 PickupEntryQuarterTurns=0;
  bool PlanPickupApproach();
  bool bPickupHadClearApproach=false;
@@ -352,7 +353,7 @@ private:
  int32 RecoveryAttempts = 0;
  int32 ObservedRouteReplans = 0;
  FVector ObservedRouteProgress = FVector::ZeroVector;
- bool bRetryInsertion = false, bRecoveryNeedsRoute = false;
+ bool bRetryInsertion = false, bRecoveryNeedsRoute = false, bFloorAlignmentRecovery = false;
  FString WaitObstacleReason;
  int32 RouteIndex = 0;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Carriage;

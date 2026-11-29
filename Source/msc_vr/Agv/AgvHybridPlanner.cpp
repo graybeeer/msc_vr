@@ -9,12 +9,24 @@
 #include "AgvShadowSensors.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 static TAutoConsoleVariable<int32> CVarHybridMemory(TEXT("Warehouse.Nav.HybridMemory"),1,TEXT("1: routes also keep off pallets the fleet saw earlier but cannot see now."));
 static TAutoConsoleVariable<int32> CVarHybridFloorHeuristic(TEXT("Warehouse.Nav.HybridFloorHeuristic"),1,TEXT("Use published floor support in the distance estimate on elevated landings."));
 
 namespace AgvHybrid
 {
+	bool TracksBlockedDeparture(EWarehouseAIState State, EWarehouseAIState Resume)
+	{
+		// Obstacle recovery plans before it transitions back to travel.
+		const EWarehouseAIState Travel = State==EWarehouseAIState::WaitingObstacle ? Resume : State;
+		return Travel==EWarehouseAIState::PlanDelivery || Travel==EWarehouseAIState::NavigateDelivery ||
+			Travel==EWarehouseAIState::PlanPickup || Travel==EWarehouseAIState::NavigatePickup || Travel==EWarehouseAIState::RecoverReplan ||
+			Travel==EWarehouseAIState::PlanParking || Travel==EWarehouseAIState::NavigateParking;
+	}
+
 	constexpr double CellCm = 25.0;
 	constexpr double HeadingDeg = 15.0;
 	constexpr int32 HeadingBins = 24;
@@ -538,9 +550,7 @@ bool AWarehouseForklift::PlanHybridRoute(const FTransform& Start, const FTransfo
 	FWarehouseNavigationQuery EscapeQuery = Query;
 	EscapeQuery.Envelope = Query.Envelope.ExpandBy(FVector(5.0 - Margin, 5.0 - Margin, 0.0));
 	const bool bStartBlocked = !NavigationClear(Start, &Query);
-	const bool bTrackDeparture = bStartBlocked && (AIState==EWarehouseAIState::PlanDelivery || AIState==EWarehouseAIState::NavigateDelivery ||
-		AIState==EWarehouseAIState::PlanPickup || AIState==EWarehouseAIState::NavigatePickup || AIState==EWarehouseAIState::RecoverReplan ||
-		AIState==EWarehouseAIState::PlanParking || AIState==EWarehouseAIState::NavigateParking);
+	const bool bTrackDeparture = bStartBlocked && TracksBlockedDeparture(AIState, WaitResumeAI);
 	constexpr double EscapeCm = FWarehouseRoutePoint::EscapeRadiusCm;
 	const auto FullyClear = [&](const FTransform& Pose)
 	{
@@ -973,6 +983,25 @@ bool AWarehouseForklift::PlanHybridRoute(const FTransform& Start, const FTransfo
 		return false;
 	}
 	OutRoute = MoveTemp(BestRoute);
-	if (bTrackDeparture && !OutRoute.IsEmpty()) OutRoute[0].EscapeOrigin=Start.GetLocation();
+	if (bTrackDeparture && !OutRoute.IsEmpty())
+	{
+		OutRoute[0].EscapeOrigin=Start.GetLocation();
+		if (AIState==EWarehouseAIState::WaitingObstacle)
+			UE_LOG(LogTemp,Log,TEXT("AGV_REPLAN_DEPARTURE %s resume=%d origin=%s"),*VehicleName,int32(WaitResumeAI),*Start.GetLocation().ToCompactString());
+	}
 	return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWarehouseObstacleResumeDepartureTest,"Warehouse.Navigation.ObstacleResumeDeparture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FWarehouseObstacleResumeDepartureTest::RunTest(const FString& Parameters)
+{
+	using State = EWarehouseAIState;
+	TestTrue(TEXT("An obstacle replan keeps the checked pickup departure"),AgvHybrid::TracksBlockedDeparture(State::WaitingObstacle,State::NavigatePickup));
+	TestTrue(TEXT("An obstacle replan keeps the checked delivery departure"),AgvHybrid::TracksBlockedDeparture(State::WaitingObstacle,State::NavigateDelivery));
+	TestFalse(TEXT("Recovery from fork insertion does not borrow the travel clearance"),AgvHybrid::TracksBlockedDeparture(State::WaitingObstacle,State::InsertFork));
+	TestFalse(TEXT("An unrelated alignment ignores a previously recorded resume state"),AgvHybrid::TracksBlockedDeparture(State::AlignUnload,State::NavigatePickup));
+	return true;
+}
+#endif

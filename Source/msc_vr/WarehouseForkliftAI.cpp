@@ -252,6 +252,15 @@ FTransform AWarehouseForklift::PalletApproach(const FTransform& Pose,float Dista
  Point.Z=Floor;
  return FTransform(Rotation,Point);
 }
+
+FTransform AWarehouseForklift::FloorDockPose(float Standoff) const
+{
+ const FTransform Load=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform());
+ const FRotator Heading(0,ActiveJob.Destination.Rotator().Yaw+RackDeliveryQuarterTurns*90.f-Load.Rotator().Yaw,0);
+ FVector Point=ActiveJob.Destination.GetLocation()-Heading.RotateVector(Load.GetLocation()+FVector(Standoff,0,0));
+ Point.Z=FloorBase(ActiveJob.Destination.GetLocation().Z);
+ return FTransform(Heading,Point);
+}
 bool AWarehouseForklift::PlanPickupApproach()
 {
  bPickupHadClearApproach=false;
@@ -1967,16 +1976,21 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
    // The existing precision sensor proxy measures load-to-truck pose. Follow a fixed
    // docking heading while correcting the sensed load shift, rather than pivoting a
    // loose pallet back and forth at the last centimetre of an old vehicle-only goal.
-   const FTransform Relative=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform());
-   const FRotator Heading(0,ActiveJob.Destination.Rotator().Yaw+RackDeliveryQuarterTurns*90.f-Relative.Rotator().Yaw,0);
-   FVector Point=ActiveJob.Destination.GetLocation()-Heading.RotateVector(Relative.GetLocation());Point.Z=Ground;
-   const FTransform Goal(Heading,Point);
-   const FVector Error=Point-GetActorLocation();
+   const FTransform Goal=FloorDockPose();
+   const FRotator Heading=Goal.Rotator();
+   const FVector Error=Goal.GetLocation()-GetActorLocation();
    const float Along=FVector::DotProduct(Error,Heading.Vector());
    const float Side=FVector::DotProduct(Error,Goal.GetUnitAxis(EAxis::Y));
    const float YawError=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,Heading.Yaw));
    if (FParse::Param(FCommandLine::Get(),TEXT("DriveDiagnostics")) && FMath::FloorToInt(AIElapsed*2.f)>FMath::FloorToInt(FMath::Max(0.f,AIElapsed-Dt)*2.f))
-    UE_LOG(LogTemp,Log,TEXT("AGV_FLOOR_DOCK %s age=%.1f along=%.2f side=%.2f yaw_err=%.2f rel_yaw=%.2f speed=%.1f"),*VehicleName,AIElapsed,Along,Side,FMath::RadiansToDegrees(YawError),Relative.Rotator().Yaw,CurrentSpeedCm);
+    UE_LOG(LogTemp,Log,TEXT("AGV_FLOOR_DOCK %s age=%.1f along=%.2f side=%.2f yaw_err=%.2f speed=%.1f"),*VehicleName,AIElapsed,Along,Side,FMath::RadiansToDegrees(YawError),CurrentSpeedCm);
+   // Sideways offset cannot be removed in the final few centimetres of travel.
+   if (!FloorInner && FMath::Abs(Along)<12.f && FMath::Abs(Side)>6.f)
+   {
+    UE_LOG(LogTemp,Log,TEXT("AGV_FLOOR_DOCK_REAPPROACH %s along=%.2f side=%.2f"),*VehicleName,Along,Side);
+    BeginRecovery(EWarehouseAIState::AlignUnload,TEXT("FLOOR LOAD ALIGNMENT OUTSIDE SLOT"));
+    break;
+   }
    if (FMath::Abs(Side)<=(RelaxedFloor ? 12.f : 8.f) && FMath::Abs(YawError)<=FMath::DegreesToRadians(RelaxedFloor ? 8.f : 3.f) && Along>=-15.f && Along<=(RelaxedFloor ? 320.f : 200.f))
    {
     bRouteStarted=false;
