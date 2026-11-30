@@ -19,23 +19,28 @@ def prepare_lift_pit():
     elevator = named['MZ_AGVElevator']
     assert (elevator.get_actor_location() - unreal.Vector(1000, 1600, 0)).length() < .01
     assert abs(elevator.get_actor_rotation().yaw - 90) < .01
-    # Native deck local 350 x 240 cm at yaw 90: world 240 x 350 cm.
-    # Retain the existing 20 cm side clearance, and add 1 cm at each longitudinal end.
+    # Respect the shaft opening saved on the lift so rerunning tyre setup
+    # cannot restore the old 1 cm front seam.
+    ground = elevator.get_editor_property('ground_opening_size_cm')
+    upper = elevator.get_editor_property('upper_opening_size_cm')
+    ground_front, ground_rear = 1600-ground.y/2, 1600+ground.y/2
+    upper_centre = 1600+elevator.get_editor_property('upper_opening_offset_cm').y
+    upper_front = upper_centre-upper.y/2
     half_z = named['Floor'].get_actor_bounds(False)[1].z
     assert half_z > 0
     slabs = [
-        ('Floor', (0, -288, -half_z), (4000, 3424, half_z * 2)),
-        ('MZ_GroundRearWest', (-570.5, 1712, -half_z), (2859, 576, half_z * 2)),
-        ('MZ_GroundRearEast', (1570.5, 1712, -half_z), (859, 576, half_z * 2)),
-        ('MZ_GroundRear', (1000, 1888, -half_z), (282, 224, half_z * 2)),
-        ('MZ_LiftPitBase', (1000, 1600, -30), (282, 352, 20)),
+        ('Floor', (0, (ground_front-2000)/2, -half_z), (4000, ground_front+2000, half_z * 2)),
+        ('MZ_GroundRearWest', (-570.5, (ground_front+2000)/2, -half_z), (2859, 2000-ground_front, half_z * 2)),
+        ('MZ_GroundRearEast', (1570.5, (ground_front+2000)/2, -half_z), (859, 2000-ground_front, half_z * 2)),
+        ('MZ_GroundRear', (1000, (ground_rear+2000)/2, -half_z), (ground.x, 2000-ground_rear, half_z * 2)),
+        ('MZ_LiftPitBase', (1000, 1600, -30), (ground.x, ground.y, 20)),
     ]
     for floor in (1, 2):
         z = floor * 400 - 10
         slabs.extend((
-            (f'MZ_L{floor + 1}_Deck_Right', (1150, -188, z), (1300, 3224, 20)),
-            (f'MZ_L{floor + 1}_Deck_RearWest', (679.5, 1612, z), (359, 376, 20)),
-            (f'MZ_L{floor + 1}_Deck_RearEast', (1470.5, 1612, z), (659, 376, 20)),
+            (f'MZ_L{floor + 1}_Deck_Right', (1150, (upper_front-1800)/2, z), (1300, upper_front+1800, 20)),
+            (f'MZ_L{floor + 1}_Deck_RearWest', (679.5, upper_centre, z), (359, upper.y, 20)),
+            (f'MZ_L{floor + 1}_Deck_RearEast', (1470.5, upper_centre, z), (659, upper.y, 20)),
         ))
     assert all(label in named for label, _, _ in slabs), 'Existing upper lift opening slabs missing'
     for label, center, size in slabs:
@@ -46,7 +51,7 @@ def prepare_lift_pit():
         assert list(actor.tags) == original_tags, ('Lift pit tags changed', label)
         print('PHYSICAL_LIFT_PIT_SLAB', label, actor.get_actor_bounds(False))
     # Existing actor identities stay in WarehouseBuilding; no membership rebuild is needed.
-    print('PHYSICAL_LIFT_PIT_CLEARANCE', 'world opening X859..1141 Y1424..1776; deck X880..1120 Y1425..1775')
+    print('PHYSICAL_LIFT_PIT_CLEARANCE', 'ground opening world Y', ground_front, ground_rear, 'deck Y', 1425, 1775)
 
 assets = unreal.EditorAssetLibrary
 for name in ('DriveWheel', 'LoadWheelL', 'LoadWheelR'):

@@ -51,8 +51,7 @@ def spawn(cls, label, point, yaw=0):
 
 lift_defaults = unreal.get_default_object(unreal.WarehouseElevator)
 for floor in range(TOP_FLOOR + 1):
-    # Match the production shaft, including its longer/offset upper opening.
-    # The old symmetric 282x352 hole clipped the platform at an intermediate floor.
+    # Use the same lift defaults as the in-game shaft builder.
     size = lift_defaults.get_editor_property('upper_opening_size_cm' if floor else 'ground_opening_size_cm')
     offset = lift_defaults.get_editor_property('upper_opening_offset_cm') if floor else unreal.Vector2D()
     low_x, high_x = 1000 + offset.x - size.x / 2, 1000 + offset.x + size.x / 2
@@ -123,6 +122,7 @@ done_at = None
 guide_at = None
 guide_positions = None
 guide_stable_at = None
+platform_progress = None
 
 
 def body(actor):
@@ -261,7 +261,7 @@ def gate_diagnostics():
 
 
 def _tick_impl(dt):
-    global phase, live, pc, vehicle, lift, pallet, cargo, camera, last_state, state_at, layer, layer_at, layer_sim, done_at, guide_at, guide_positions, guide_stable_at
+    global phase, live, pc, vehicle, lift, pallet, cargo, camera, last_state, state_at, layer, layer_at, layer_sim, done_at, guide_at, guide_positions, guide_stable_at, platform_progress
     try:
         # Allow the complete native trip and final delivery under slower test hosts.
         assert time.monotonic() - started < 900, ('Transfer visualization timeout', last_state, report[-3:])
@@ -363,6 +363,13 @@ def _tick_impl(dt):
             print('FOUR_FLOOR_ELEVATOR_GUIDES_PIE_PASSED' if GUIDES_ONLY else 'FOUR_FLOOR_ELEVATOR_PIE_PASSED', scope)
             finish()
             return
+        if lift.get_editor_property('state') == unreal.WarehouseElevatorState.TRAVELLING:
+            deck_z = lift.get_editor_property('platform').get_world_location().z
+            if platform_progress is None or abs(deck_z - platform_progress[0]) >= .5:
+                platform_progress = (deck_z, now)
+            assert now - platform_progress[1] < 2, ('Platform stalled in clear shaft', deck_z, lift.get_editor_property('status'))
+        else:
+            platform_progress = None
         stage = {
             unreal.WarehouseAIState.ELEVATOR_APPROACH: 'approach', unreal.WarehouseAIState.ELEVATOR_BOARD: 'board',
             unreal.WarehouseAIState.ELEVATOR_RIDE: 'ride', unreal.WarehouseAIState.ELEVATOR_EXIT: 'exit',
