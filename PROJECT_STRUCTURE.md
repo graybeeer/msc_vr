@@ -545,7 +545,6 @@ msc_vr/
         UI/
         Weapons/
   Content/
-    __ExperimentTests/
     __ExternalActors__/
     __ExternalObjects__/
     AgvTest/
@@ -621,8 +620,8 @@ msc_vr/
       GrenadeLauncher/
       Pistol/
       Rifle/
+  .claude/
   Art/
-  Build/
   SourceAssets/
 ```
 <!-- STRUCTURE:END -->
