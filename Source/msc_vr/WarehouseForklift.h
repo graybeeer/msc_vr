@@ -264,6 +264,8 @@ private:
  TOptional<float> PlannedRackLoadYaw;
  FString RackRealignJobId;
  int32 RackRealignCount=0;
+ // Largest load skew on the forks that still enters a rack slot square (see AlignUnload).
+ static constexpr float RackLoadSkewLimitDeg=4.f;
  void AdvanceAutonomy(float Dt);
  void ToggleAutonomy();
  void TransitionAI(EWarehouseAIState Next,const FString& Message);

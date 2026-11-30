@@ -1920,6 +1920,22 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   }
   // Follow the sensed load position; contact can shift it along the tines.
   // Correct by driving the vehicle, without repositioning the physical pallet.
+  if (ActiveJob.bRackDestination && DropHeight>5.f && !bRouteStarted)
+  {
+   // The truck cannot move sideways, so a load skewed on the forks enters a rack slot square only with the truck
+   // driving diagonally to the slot, and it drifts sideways the whole way in. The bay leaves about 7.5cm per side
+   // over a ~110cm insertion, i.e. about 4 degrees (2026-11-26: a 10 degree load drifted 19cm into the side panel,
+   // stopped there raised and could not be recovered). Stop here, before raising it, so the load can be re-picked.
+   const float LoadYaw=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()).Rotator().Yaw;
+   const float Skew=FMath::FindDeltaAngleDegrees(FMath::RoundToFloat(LoadYaw/90.f)*90.f,LoadYaw);
+   if (FMath::Abs(Skew)>RackLoadSkewLimitDeg)
+   {
+    UE_LOG(LogTemp,Log,TEXT("AGV_RACK_LOAD_SKEW_STOP %s skew=%.2f limit=%.2f load_yaw=%.2f lift=%.1f"),*VehicleName,Skew,RackLoadSkewLimitDeg,LoadYaw,LiftOffset);
+    BrakeDrive();
+    FaultAI(TEXT("LOAD SKEWED ON FORKS - REPICK REQUIRED"));
+    break;
+   }
+  }
   if (PlannedRackLoadYaw.IsSet() && ActiveJob.bRackDestination && DropHeight>5.f && !bRouteStarted && LiftOffset<=20.f)
   {
    if (RackRealignJobId!=ActiveJob.JobId) { RackRealignJobId=ActiveJob.JobId;RackRealignCount=0; }
@@ -2352,6 +2368,19 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
    break;
   }
   if (!MovePrecise(Landing.GetLocation(),5,Dt)) break;
+  {
+   // The boarding line is long and allows 5cm sideways. Arriving 5.6 degrees off the shaft left the line within metres
+   // (2026-11-29, upper floor), so square up at the landing before calling the cabin.
+   const float ShaftYaw=Elevator->GetActorRotation().Yaw;
+   const float Forward=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,ShaftYaw),Backward=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,ShaftYaw+180.f);
+   const float YawError=FMath::Abs(Forward)<=FMath::Abs(Backward) ? Forward : Backward;
+   if (FMath::Abs(YawError)>1.f)
+   {
+    BrakeDrive();
+    if (FMath::Abs(CurrentSpeedCm)<1.f) CommandTurn(FMath::Sign(YawError)*FMath::Clamp(FMath::DegreesToRadians(FMath::Abs(YawError)),.015f,.08f),Dt);
+    break;
+   }
+  }
   if (Elevator->RequestTransfer(this,TransferFromFloor,TransferToFloor)) Next(EWarehouseAIState::ElevatorWait,TEXT("WAIT FOR ARRIVAL / OPEN DOOR / ENTRY PERMISSION"));
   break;
  }
@@ -2389,8 +2418,14 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   else if (AIElapsed>=1.f)
   {
    // A hybrid route can go around someone who stays put. The planner keeps the same clearance from them, and the follower still stops for people.
-   if (WaitObstacleReason.Contains(TEXT("PERSON")) && WaitSeconds>=3.f && !bFloorTransfer && TryHybridReplanHere(WaitResumeAI)) break;
-   if (WaitObstacleReason.Contains(TEXT("PERSON")) || bFloorTransfer)
+   // Before boarding, the way to the landing is ordinary floor travel and recovers like it. Re-checking only the same
+   // blocked route looped "no clear route" for 30s and faulted on the upper floor (2026-11-29, s2 twice at one spot).
+   // Near the landing the blocker is often the other truck using the cabin, so wait 10s first as before (2026-11-29 s6:
+   // backing away at once met something behind).
+   const bool BeforeBoarding=WaitResumeAI==EWarehouseAIState::ElevatorApproach || WaitResumeAI==EWarehouseAIState::ElevatorCall;
+   const bool InTransfer=bFloorTransfer && (!BeforeBoarding || WaitSeconds<10.f);
+   if (WaitObstacleReason.Contains(TEXT("PERSON")) && WaitSeconds>=3.f && !InTransfer && TryHybridReplanHere(WaitResumeAI)) break;
+   if (WaitObstacleReason.Contains(TEXT("PERSON")) || InTransfer)
     Next(WaitResumeAI,TEXT("RECHECK PATH / SAFETY ZONE"));
    else BeginRecovery(WaitResumeAI,WaitObstacleReason);
   }

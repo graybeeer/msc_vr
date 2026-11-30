@@ -1,6 +1,7 @@
 #include "WarehouseForklift.h"
 #include "WarehousePallet.h"
 #include "WarehouseChargingStation.h"
+#include "WarehouseElevator.h"
 #include "WarehouseFleetCoordinator.h"
 #include "WarehousePhysics.h"
 #include "Components/StaticMeshComponent.h"
@@ -44,7 +45,11 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  BrakeDrive();
  if (IsRemoteControlled() || IsRecovering()) return false;
  bObservedPickupEscape=false;
- if (bFloorTransfer || (bSupportingPallet && LiftOffset>20.f))
+ // Driving to the landing is ordinary floor travel: the truck is not on the platform and has not asked for the cabin yet.
+ // Refusing every recovery there left a truck stuck 0cm into its route, or 5cm off the landing line, for an operator
+ // (2026-11-29, upper floors: 3 of 4 faults there).
+ const bool BeforeBoarding=From==EWarehouseAIState::ElevatorApproach || From==EWarehouseAIState::ElevatorCall;
+ if ((bFloorTransfer && !BeforeBoarding) || (bSupportingPallet && LiftOffset>20.f))
  {
   UE_LOG(LogTemp,Log,TEXT("AGV_RECOVERY_REFUSED_RAISED %s reason=%s from=%d lift=%.1f pose=%s route=%d/%d"),
    *VehicleName,*Reason,int32(From),LiftOffset,*GetActorTransform().ToString(),RouteIndex,PlannedRoute.Num());
@@ -161,6 +166,11 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  case EWarehouseAIState::NavigateParking:
  case EWarehouseAIState::AlignParking:
   RecoveryGoal=IdlePose;RecoveryResume=EWarehouseAIState::NavigateParking;break;
+ case EWarehouseAIState::ElevatorApproach:
+ case EWarehouseAIState::ElevatorCall:
+  if (!IsValid(Elevator)) { FaultAI(TEXT("ELEVATOR LOST")); return false; }
+  RecoveryGoal=ElevatorQueuePose.IsSet() ? ElevatorQueuePose.GetValue() : Elevator->WaitingPose(TransferFromFloor);
+  RecoveryResume=EWarehouseAIState::ElevatorApproach; break;
  case EWarehouseAIState::WithdrawFork:
   RecoveryResume=EWarehouseAIState::VerifyUnload; bRecoveryNeedsRoute=false; break;
  case EWarehouseAIState::LeaveCharger:
