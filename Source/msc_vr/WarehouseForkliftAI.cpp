@@ -2349,10 +2349,26 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
     Next(EWarehouseAIState::ElevatorApproach,TEXT("ELEVATOR FREE - NAVIGATE TO WAITING POINT"));
     bRouteStarted=true;
    }
+   else StopFor(TEXT("OBSTACLE / NO CLEAR ROUTE TO ELEVATOR"));
    break;
   }
   if (!MovePrecise(Landing.GetLocation(),5,Dt)) break;
-  if (Elevator->RequestTransfer(this,TransferFromFloor,TransferToFloor)) Next(EWarehouseAIState::ElevatorWait,TEXT("WAIT FOR ARRIVAL / OPEN DOOR / ENTRY PERMISSION"));
+  // Boarding drives along the authored forward axis. Square the chassis to
+  // that heading once it is stopped at the landing.
+  const float YawError=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,Landing.Rotator().Yaw);
+  if (FMath::Abs(YawError)>1.f)
+  {
+   BrakeDrive();
+   if (FMath::Abs(CurrentSpeedCm)<1.f)
+    CommandTurn(FMath::Sign(YawError)*FMath::Clamp(FMath::DegreesToRadians(FMath::Abs(YawError)),.015f,.08f),Dt,FMath::Abs(YawError));
+   break;
+  }
+  if (FMath::Abs(ChassisBody->GetPhysicsAngularVelocityInDegrees().Z)>.5f) { BrakeDrive();break; }
+  if (Elevator->RequestTransfer(this,TransferFromFloor,TransferToFloor))
+  {
+   WaitSeconds=0;
+   Next(EWarehouseAIState::ElevatorWait,TEXT("WAIT FOR ARRIVAL / OPEN DOOR / ENTRY PERMISSION"));
+  }
   break;
  }
  case EWarehouseAIState::ElevatorWait:
@@ -2390,7 +2406,10 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   {
    // A hybrid route can go around someone who stays put. The planner keeps the same clearance from them, and the follower still stops for people.
    if (WaitObstacleReason.Contains(TEXT("PERSON")) && WaitSeconds>=3.f && !bFloorTransfer && TryHybridReplanHere(WaitResumeAI)) break;
-   if (WaitObstacleReason.Contains(TEXT("PERSON")) || bFloorTransfer)
+   // Give traffic time to clear the landing. Physical withdrawal is limited
+   // to the current floor before this truck has reserved the cabin.
+   const bool KeepTransferWaiting=bFloorTransfer && (WaitSeconds<10.f || !CanRecoverBeforeElevatorBoarding(WaitResumeAI));
+   if (WaitObstacleReason.Contains(TEXT("PERSON")) || KeepTransferWaiting)
     Next(WaitResumeAI,TEXT("RECHECK PATH / SAFETY ZONE"));
    else BeginRecovery(WaitResumeAI,WaitObstacleReason);
   }

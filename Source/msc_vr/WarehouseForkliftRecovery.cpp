@@ -1,6 +1,7 @@
 #include "WarehouseForklift.h"
 #include "WarehousePallet.h"
 #include "WarehouseChargingStation.h"
+#include "WarehouseElevator.h"
 #include "WarehouseFleetCoordinator.h"
 #include "WarehousePhysics.h"
 #include "Components/StaticMeshComponent.h"
@@ -9,6 +10,13 @@
 bool AWarehouseForklift::IsRecovering() const
 {
  return AIState==EWarehouseAIState::RecoverLower || AIState==EWarehouseAIState::RecoverWithdraw || AIState==EWarehouseAIState::RecoverReplan;
+}
+
+bool AWarehouseForklift::CanRecoverBeforeElevatorBoarding(EWarehouseAIState From) const
+{
+ return bFloorTransfer && (From==EWarehouseAIState::ElevatorApproach || From==EWarehouseAIState::ElevatorCall) &&
+  IsValid(Elevator) && Elevator->ReservedVehicle!=this && TransferFromFloor!=INDEX_NONE &&
+  FMath::Abs(GetActorLocation().Z-Elevator->FloorHeight(TransferFromFloor))<=3.f;
 }
 
 void AWarehouseForklift::RecoveryFault(const TCHAR* Reason,const TCHAR* PlayerMessage)
@@ -44,7 +52,8 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  BrakeDrive();
  if (IsRemoteControlled() || IsRecovering()) return false;
  bObservedPickupEscape=false;
- if (bFloorTransfer || (bSupportingPallet && LiftOffset>20.f))
+ const bool BeforeBoarding=CanRecoverBeforeElevatorBoarding(From);
+ if ((bFloorTransfer && !BeforeBoarding) || (bSupportingPallet && LiftOffset>20.f))
  {
   UE_LOG(LogTemp,Log,TEXT("AGV_RECOVERY_REFUSED_RAISED %s reason=%s from=%d lift=%.1f pose=%s route=%d/%d"),
    *VehicleName,*Reason,int32(From),LiftOffset,*GetActorTransform().ToString(),RouteIndex,PlannedRoute.Num());
@@ -161,6 +170,11 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  case EWarehouseAIState::NavigateParking:
  case EWarehouseAIState::AlignParking:
   RecoveryGoal=IdlePose;RecoveryResume=EWarehouseAIState::NavigateParking;break;
+ case EWarehouseAIState::ElevatorApproach:
+ case EWarehouseAIState::ElevatorCall:
+  if (!BeforeBoarding) { FaultAI(TEXT("ELEVATOR APPROACH NO LONGER VALID")); return false; }
+  RecoveryGoal=ElevatorQueuePose.IsSet() ? ElevatorQueuePose.GetValue() : Elevator->WaitingPose(TransferFromFloor);
+  RecoveryResume=EWarehouseAIState::ElevatorApproach; break;
  case EWarehouseAIState::WithdrawFork:
   RecoveryResume=EWarehouseAIState::VerifyUnload; bRecoveryNeedsRoute=false; break;
  case EWarehouseAIState::LeaveCharger:
@@ -313,6 +327,9 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  }
  if (PickupDepartureBlocked)
   UE_LOG(LogTemp,Log,TEXT("AGV_PICKUP_DEPARTURE_WITHDRAW %s direction=%.0f distance=%.0f"),*VehicleName,RecoveryDirection,RecoveryDistance);
+ if (BeforeBoarding)
+  UE_LOG(LogTemp,Log,TEXT("AGV_ELEVATOR_PREBOARD_RECOVERY %s floor=%d wait=%.1f distance=%.0f reason=%s"),
+   *VehicleName,TransferFromFloor+1,WaitSeconds,RecoveryDistance,*Reason);
  TransitionAI(bRetryInsertion ? EWarehouseAIState::RecoverLower : EWarehouseAIState::RecoverWithdraw,
   FString::Printf(TEXT("RECOVERY %d/3: %s - WITHDRAW / REALIGN"),RecoveryAttempts,*Reason));
  ReportJob(TEXT("RECOVERY"),Reason);
@@ -408,6 +425,13 @@ void AWarehouseForklift::AdvanceRecovery(float Dt)
  }
  if (AIState==EWarehouseAIState::RecoverReplan)
  {
+  if (bFloorTransfer && RecoveryResume==EWarehouseAIState::ElevatorApproach && IsValid(Elevator) && !ElevatorQueuePose.IsSet() &&
+      IsValid(Elevator->ReservedVehicle) && Elevator->ReservedVehicle!=this)
+  {
+   WaitSeconds=0;
+   TransitionAI(EWarehouseAIState::ElevatorCall,TEXT("ELEVATOR IN USE - KEEP LANDING CLEAR"));
+   return;
+  }
   if (bRetryInsertion)
   {
    if (RecoveryResume==EWarehouseAIState::PlanPickup && FMath::Abs(LiftOffset)>.5f)
@@ -423,6 +447,7 @@ void AWarehouseForklift::AdvanceRecovery(float Dt)
   else if (!bRecoveryNeedsRoute) TransitionAI(RecoveryResume,TEXT("RESUME AFTER CONTACT WITHDRAWAL"));
   else if (PlanRecoveryDetour(bFloorAlignmentRecovery ? FloorDockPose(155.f) : RecoveryGoal))
   {
+   if (RecoveryResume==EWarehouseAIState::ElevatorApproach) WaitSeconds=0;
    TransitionAI(RecoveryResume,TEXT("DETOUR FOUND - RESUME WORK ORDER"));
    bRouteStarted=true;
   }

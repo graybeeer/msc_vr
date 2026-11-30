@@ -254,6 +254,7 @@ private:
  bool PalletClaimedByOther(AWarehousePallet* Pallet) const;
  bool UpdateLoadSupport(float Dt);
  bool BeginFloorTransfer(float TargetZ, EWarehouseAIState Resume);
+ bool CanRecoverBeforeElevatorBoarding(EWarehouseAIState From) const;
  float FloorBase(float WorldZ) const;
  EWarehouseAIState AfterElevator = EWarehouseAIState::Ready;
  int32 TransferFromFloor=0;
