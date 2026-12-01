@@ -26,7 +26,6 @@ public:
  UPROPERTY(Transient) TObjectPtr<UBlendSpace> StandingMotion;
  UPROPERTY(Transient) TObjectPtr<UBlendSpace> CrouchingMotion;
  UPROPERTY(Transient) TObjectPtr<UAnimSequence> JumpStartMotion;
- UPROPERTY(Transient) TObjectPtr<UAnimSequence> FallMotion;
  UPROPERTY(Transient) TObjectPtr<UAnimSequence> LandingMotion;
 protected:
  virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;

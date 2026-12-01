@@ -357,16 +357,29 @@ def tests():
     yield from wait(.3)
     origin = pawn.get_actor_location()
     pawn.do_jump_start()
-    heights = []
+    heights, ankle_clearances, knee_flexion = [], [], []
     began = now
     while now-began < 1.6:
         heights.append(pawn.get_actor_location().z-origin.z)
+        if movement.is_falling():
+            for side in ('l', 'r'):
+                hip, knee, ankle = (
+                    mesh.get_socket_transform(f'{bone}_{side}', unreal.RelativeTransformSpace.RTS_COMPONENT).translation
+                    for bone in ('thigh', 'calf', 'foot')
+                )
+                ankle_clearances.append(hip.z-ankle.z)
+                upper, lower = knee-hip, ankle-knee
+                cosine = upper.dot(lower)/(upper.length()*lower.length())
+                knee_flexion.append(math.degrees(math.acos(max(-1., min(1., cosine)))))
         healthy()
         yield
     pawn.do_jump_end()
     assert max(heights) > 30 and max(heights) < 120, max(heights)
     assert abs(pawn.get_actor_location().z-origin.z) < 2
-    check('jump_returns_to_floor_without_capsule_or_pose_collapse', apex_cm=max(heights))
+    assert ankle_clearances and min(ankle_clearances) > 45, ('Jump legs lifted toward the torso', ankle_clearances)
+    assert max(knee_flexion) < 105, ('Excessive jump knee bend', knee_flexion)
+    check('jump_returns_to_floor_without_capsule_or_pose_collapse', apex_cm=max(heights),
+          minimum_hip_to_ankle_cm=min(ankle_clearances), maximum_knee_flexion_deg=max(knee_flexion))
 
     enter('airborne_input_lock')
     pawn.do_jump_start()
