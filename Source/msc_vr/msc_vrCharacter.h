@@ -159,6 +159,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Carry") bool TryPlaceOnRack(AActor* Rack,FVector Aim);
 	UFUNCTION(BlueprintCallable, Category="Carry")
 	void DropCargo();
+	void FinishCarryPlacement();
 	UFUNCTION(BlueprintCallable, Category="Carry")
 	bool TryPlaceOnPallet(AWarehousePallet* Pallet, FVector Aim);
 	UFUNCTION(BlueprintCallable, Category="Carry")

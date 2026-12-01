@@ -4,6 +4,7 @@
 #include "WarehousePallet.h"
 #include "WarehouseCargo.h"
 #include "WarehouseForklift.h"
+#include "WarehouseFleetCoordinator.h"
 #include "WarehouseDamageSystem.h"
 #include "WarehouseLayoutEditor.h"
 #include "msc_vrCharacter.h"
@@ -286,6 +287,9 @@ bool AWarehouseShippingSystem::ZonePlacementClear(const FWarehouseShippingZone& 
  if (GetWorld()->OverlapBlockingTestByChannel(DestinationBounds.GetCenter(),FQuat::Identity,ECC_Visibility,
    FCollisionShape::MakeBox(DestinationBounds.GetExtent()),Params))
  { Why=TEXT("입고 대기 자리가 점유되어 하역을 기다립니다.");return false; }
+ // A forklift can be clear of the slot now and still need it to leave the bay.
+ if (const auto* Fleet=AWarehouseFleetCoordinator::Find(this); Fleet && Fleet->IsPassageReserved(DestinationBounds))
+ { Why=TEXT("지게차 예약 경로가 비면 입고 하역을 재개합니다.");return false; }
  for (float X:{-40.f,40.f}) for (float Y:{-40.f,40.f})
  {
   FHitResult Hit;const FVector Probe=Pose.TransformPosition(FVector(X,Y,0));

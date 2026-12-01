@@ -62,6 +62,28 @@ bool AWarehouseFleetCoordinator::PlanningClear(const AWarehouseForklift* V,const
  return true;
 }
 
+bool AWarehouseFleetCoordinator::IsPassageReserved(const FBox& Box) const
+{
+ for (const auto& Pair : Requests)
+  if (const auto* Vehicle=Pair.Key.Get(); Vehicle && Vehicle->bPowered && !Vehicle->IsRemoteControlled() && Pair.Value.Granted)
+   for (const auto& Cell : Pair.Value.Corridor) if (Box.Intersect(Cell)) return true;
+ for (const auto& Pair : Yields)
+  if (const auto* Vehicle=Pair.Key.Get(); Vehicle && Vehicle->bPowered && !Vehicle->IsRemoteControlled())
+   for (const auto& Cell : Pair.Value.Escape) if (Box.Intersect(Cell)) return true;
+ // Withdrawal can clear the pallet's old footprint before a loaded travel
+ // corridor is granted. Keep the reported pickup slot available in that gap.
+ const FBox PickupArea=Box.ExpandBy(FVector(55,55,20));
+ for (TActorIterator<AWarehouseForklift> It(GetWorld());It;++It)
+ {
+  const auto* Vehicle=*It;
+  if (!Vehicle->bPowered || Vehicle->IsRemoteControlled() || !Vehicle->bSupportingPallet || Vehicle->ActiveJob.JobId.IsEmpty()) continue;
+  const FTransform* Source=Vehicle->WorkOrderSourcePoses.Find(Vehicle->ActiveJob.JobId);
+  if (Source && PickupArea.IsInsideOrOn(Source->GetLocation()) &&
+      FVector::DistSquared2D(Vehicle->GetActorLocation(),Source->GetLocation())<=FMath::Square(Vehicle->PickupApproachDistanceCm+130.f)) return true;
+ }
+ return false;
+}
+
 void AWarehouseFleetCoordinator::CloseSection(const FString& Id,FVector Min,FVector Max,const FString& Reason)
 {
  if (!HasAuthority() || Id.IsEmpty() || Min.ContainsNaN() || Max.ContainsNaN() || Min.X>=Max.X || Min.Y>=Max.Y || Min.Z>=Max.Z) return;

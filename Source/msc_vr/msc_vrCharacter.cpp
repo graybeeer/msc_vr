@@ -735,6 +735,16 @@ void Amsc_vrCharacter::CancelCarryAction(const TCHAR* Reason)
  DropCargo();
 }
 
+void Amsc_vrCharacter::FinishCarryPlacement()
+{
+ auto* Pallet=Cast<AWarehousePallet>(HeldCargo);
+ const FTransform PlacedPose=Pallet ? Pallet->GetActorTransform() : FTransform::Identity;
+ DropCargo();
+ if (HasAuthority() && IsValid(Pallet))
+  for (TActorIterator<AWarehouseForklift> It(GetWorld());It;++It)
+   It->UpdateOperatorPickupPose(Pallet,PlacedPose);
+}
+
 bool Amsc_vrCharacter::CanPlaceHeldGroup(const FTransform& Target) const
 {
  if (!IsValid(HeldCargo) || HeldBodies.IsEmpty()) return false;
@@ -971,7 +981,7 @@ bool Amsc_vrCharacter::TryPlaceOnRack(AActor* Rack,FVector Aim)
   if (!Supported) continue;
   FTransform Pose=Slot.Pose;Pose.SetScale3D(HeldCargo->GetActorScale3D());Pose.AddToTranslation(FVector(0,0,1));
   if (!MoveHeldGroup(Pose,true)) continue;
-  DropCargo();return true;
+  FinishCarryPlacement();return true;
  }
  return false; // A full/unsupported rack never falls back to dropping on the floor.
 }
@@ -1003,7 +1013,7 @@ bool Amsc_vrCharacter::TryPlaceOnSurface(FVector Aim)
  const FVector Center(Aim.X,Aim.Y,High+Extent.Z+1.f);
  const FTransform Pose(Rotation,Center-Rotation.RotateVector(Bounds.Origin*Scale),Scale);
  if (!MoveHeldGroup(Pose,true)) return false;
- DropCargo();return true;
+ FinishCarryPlacement();return true;
 }
 
 bool Amsc_vrCharacter::TryPlaceOnPallet(AWarehousePallet* Pallet, FVector Aim)
@@ -1012,7 +1022,7 @@ bool Amsc_vrCharacter::TryPlaceOnPallet(AWarehousePallet* Pallet, FVector Aim)
 		!FindPlacement(Pallet,Aim,PlacementTarget) || !MoveHeldGroup(PlacementTarget,true)) return false;
 	// Snap the complete unit to the validated support immediately, then restore
 	// its independent bodies and wrap joints. No lift/travel/lower animation path.
-	DropCargo();
+	FinishCarryPlacement();
 	return true;
 }
 
@@ -1092,7 +1102,7 @@ void Amsc_vrCharacter::UpdateCarryPose(float DeltaSeconds)
   FTransform Checked;
   if (FindPlacement(PlacementPallet,PlacementTarget.TransformPosition(Bounds.Origin),Checked) &&
       Checked.GetLocation().Equals(PlacementTarget.GetLocation(),2.f))
-  { DropCargo();return; }
+  { FinishCarryPlacement();return; }
   CancelCarryAction(TEXT("받침 위 공간이 바뀌어 놓기를 취소했습니다."));return;
  }
  CarryFacing=HeldCargo->GetActorQuat();

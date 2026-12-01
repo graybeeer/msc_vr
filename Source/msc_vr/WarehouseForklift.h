@@ -91,6 +91,7 @@ public:
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") TArray<FString> CompletedJobIds;
  UPROPERTY(BlueprintAssignable, Category="Autonomy") FWarehouseReportEvent OnJobReport;
  UFUNCTION(BlueprintCallable, Category="Autonomy") bool SubmitJob(const FWarehouseWorkOrder& Job);
+ void UpdateOperatorPickupPose(const AWarehousePallet* Pallet,const FTransform& Pose);
  // Cancel work rather than pausing it. A boarded elevator transfer finishes its safe exit first.
  UFUNCTION(BlueprintCallable, Category="Autonomy") bool StopCurrentWork();
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bWorkStopRequested=false;

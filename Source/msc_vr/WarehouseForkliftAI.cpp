@@ -168,6 +168,28 @@ bool AWarehouseForklift::SubmitJob(const FWarehouseWorkOrder& Job)
  FWarehouseExperimentMetrics::NotifySubmitted(this,Job.JobId);
  return true;
 }
+void AWarehouseForklift::UpdateOperatorPickupPose(const AWarehousePallet* Pallet,const FTransform& Pose)
+{
+ if (!HasAuthority() || !IsValid(Pallet)) return;
+ for (const auto& Job : PendingJobs) if (Job.Pallet==Pallet)
+  WorkOrderSourcePoses.Add(Job.JobId,Pose);
+ if (ActiveJob.JobId.IsEmpty() || ActiveJob.Pallet!=Pallet || bPalletReleased || bClearingForksForWork) return;
+ // A successful player placement is an explicit logistics update. The
+ // onboard sensor must still see the pallet before a fork can engage it.
+ WorkOrderSourcePoses.Add(ActiveJob.JobId,Pose);
+ bObservedTargetValid=false;bHasRecognizedTargetPose=false;
+ PickupApproachDistanceCm=220.f;BlockedPickupFaces=0;
+ ObservedRouteReplans=0;ObservedRouteProgress=GetActorLocation();
+ ReportJob(TEXT("PICKUP_LOCATION_UPDATED"),FString::Printf(TEXT("작업자가 팔레트를 다시 놓았습니다. %s"),*Pose.GetLocation().ToCompactString()));
+ if (bSupportingPallet || bFloorTransfer || bWorkStopRequested || IsRemoteControlled()) return;
+ RecoveryAttempts=0;ForkInsertionRetries=0;StalledSeconds=0;WaitSeconds=0;
+ ResumeAI=EWarehouseAIState::PlanPickup;
+ if (!bPowered || AIState==EWarehouseAIState::SelfCheck) return;
+ PlannedRoute.Reset();RouteIndex=0;
+ if (FleetCoordinator) FleetCoordinator->Release(this);
+ TransitionAI(ResumeAI,TEXT("작업자 배치 위치 갱신 · 집기 경로 다시 계산"));
+}
+
 void AWarehouseForklift::RefreshAfterLayout(bool PublishTaskLocation)
 {
  if (bClearingForksForWork)
