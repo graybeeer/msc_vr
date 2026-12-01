@@ -95,16 +95,21 @@ bool AWarehousePallet::CanEngage(const FTransform& Frame) const
 {
  if (auto* Strength=AWarehouseDamageSystem::Find(this); Strength && Strength->HasFailed(const_cast<AWarehousePallet*>(this))) return false;
  if (!Frame.GetScale3D().Equals(FVector::OneVector, .001f) || !GetActorScale3D().Equals(FVector::OneVector, .001f)) return false;
- if (FVector::DotProduct(Frame.GetUnitAxis(EAxis::X), GetActorForwardVector()) < FMath::Cos(FMath::DegreesToRadians(2.f)) ||
+ const bool Reverse=FVector::DotProduct(Frame.GetUnitAxis(EAxis::X),GetActorForwardVector())<0;
+ const FTransform Entry=FTransform(FRotator(0,Reverse ? 180.f : 0.f,0))*GetActorTransform();
+ if (FVector::DotProduct(Frame.GetUnitAxis(EAxis::X), Entry.GetUnitAxis(EAxis::X)) < FMath::Cos(FMath::DegreesToRadians(2.f)) ||
      FVector::DotProduct(Frame.GetUnitAxis(EAxis::Z), GetActorUpVector()) < FMath::Cos(FMath::DegreesToRadians(1.f))) return false;
- auto Local = [&](FVector P) { return GetActorTransform().InverseTransformPosition(Frame.TransformPosition(P)); };
+ auto Local = [&](FVector P) { return Entry.InverseTransformPosition(Frame.TransformPosition(P)); };
  for (float Side : {-1.f, 1.f})
  {
   if (Local(FVector(0,Side*25,6.5)).X > -55 || Local(FVector(115,Side*25,6.5)).X < 40 || Local(FVector(115,Side*25,6.5)).X > 55.25) return false;
   for (float X : {0.f,115.f}) for (float Y : {-9.f,9.f}) for (float Z : {-3.f,3.f})
   {
    const FVector P = Local(FVector(X,Side*25+Y,6.5+Z));
-   if (Side*P.Y < 6.25f || Side*P.Y > 42.75f || P.Z < 3.25f || P.Z > 10.25f) return false;
+   // Allow the same 0.5 mm skin used by the native tine support sweep.
+   // The full swept boxes below still reject an initial overlap on either tine.
+   constexpr float Skin=.05f;
+   if (Side*P.Y < 6.25f || Side*P.Y > 42.75f || P.Z < 3.25f-Skin || P.Z > 10.25f+Skin) return false;
   }
  }
  return GetSupportLiftOffset(Frame)>=0;

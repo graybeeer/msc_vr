@@ -234,6 +234,7 @@ private:
  float LostSupportSeconds = 0;
  float LiftInitialHeight=0,LiftProgressHeight=0,LiftProgressAt=0;
  FTransform PalletApproach(const FTransform& PalletPose,float Distance) const;
+ bool bReversePickup=false;
  EWarehouseAIState ResumeAI = EWarehouseAIState::Ready;
  EWarehouseAIState WaitResumeAI = EWarehouseAIState::Ready;
  UPROPERTY(Transient) TArray<TObjectPtr<AActor>> CarriedCargo;

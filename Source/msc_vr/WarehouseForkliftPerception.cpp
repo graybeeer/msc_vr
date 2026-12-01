@@ -165,7 +165,7 @@ void AWarehouseForklift::UpdateSensorSnapshot()
  const FVector Origin=GetActorLocation()+GetActorForwardVector()*10+FVector(0,0,90);
  for (float Y : {-40.f,0.f,40.f})
  {
-  const FVector Point=TargetPallet->GetActorTransform().TransformPosition(FVector(-53,Y,8));
+  const FVector Point=TargetPallet->GetActorTransform().TransformPosition(FVector(bReversePickup ? 53.f : -53.f,Y,8));
   FHitResult Hit;
   if (GetWorld()->LineTraceSingleByChannel(Hit,Origin,Point,ECC_Visibility,Params) && Hit.GetActor()==TargetPallet)
   { bObservedTargetValid=true;break; }

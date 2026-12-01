@@ -165,7 +165,7 @@ void AWarehouseForklift::RefreshAfterLayout()
 }
 FTransform AWarehouseForklift::PalletApproach(const FTransform& Pose,float Distance) const
 {
- const FRotator Rotation(0,Pose.Rotator().Yaw,0);
+ const FRotator Rotation(0,Pose.Rotator().Yaw+(bReversePickup ? 180.f : 0.f),0);
  FVector Point=Pose.GetLocation()-Rotation.Vector()*Distance;
  Point.Z=FloorBase(Pose.GetLocation().Z);
  return FTransform(Rotation,Point);
@@ -560,7 +560,16 @@ bool AWarehouseForklift::FollowRoute(float Speed,float Dt)
   if (FMath::Abs(CurrentSpeedCm)>1.f) return false;
   if (ChassisBody && FMath::Abs(ChassisBody->GetPhysicsAngularVelocityInDegrees().Z)>.5f) return false;
   bRouteTurning=false;
-  if (RouteIndex==PlannedRoute.Num()-1) return true;
+  if (RouteIndex==PlannedRoute.Num()-1)
+  {
+   // The pivot can shift the chassis outside the landing capture corridor.
+   // Finish that last pose with the existing axle-position controller.
+   if (AIState!=EWarehouseAIState::ElevatorApproach ||
+       FVector::Dist2D(GetActorLocation(),PlannedRoute.Last().Pose.GetLocation())<3.f) return true;
+   PlannedRoute[RouteIndex].bPivot=false;
+   bEndpointOrienting=bEndpointDriving=false;
+   return false;
+  }
   ++RouteIndex;
  }
  const FTransform FinalGoal=PlannedRoute.Last().Pose;
@@ -575,7 +584,7 @@ bool AWarehouseForklift::FollowRoute(float Speed,float Dt)
  const float HeadingError=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,Goal.Pose.Rotator().Yaw));
  // Tighten heading for the loaded pallet's lever arm while retaining enough
  // position margin for nonholonomic steering. Final pallet acceptance stays 2cm.
- const float PositionTolerance=ChargingAlignment && SegmentEnd==PlannedRoute.Num()-1 ? .5f : AIState==EWarehouseAIState::AlignUnload ? 1.5f : 5.f;
+ const float PositionTolerance=ChargingAlignment && SegmentEnd==PlannedRoute.Num()-1 ? .5f : AIState==EWarehouseAIState::AlignUnload ? 1.5f : AIState==EWarehouseAIState::ElevatorApproach ? 3.f : 5.f;
  // Inside the charging capture region align to its fixed line heading before
  // handing off. Chasing a sub-centimetre point bearing repeatedly slews the
  // real steering spindle and can drift out of the docking lateral envelope.
@@ -746,7 +755,7 @@ bool AWarehouseForklift::SeePallet(FTransform& Pose) const
  bool Seen=false;
  for (float Y : {-40.f,0.f,40.f})
  {
-  const FVector Point=TargetPallet->GetActorTransform().TransformPosition(FVector(-53,Y,8));
+  const FVector Point=TargetPallet->GetActorTransform().TransformPosition(FVector(bReversePickup ? 53.f : -53.f,Y,8));
   FHitResult Hit;
   if (GetWorld()->LineTraceSingleByChannel(Hit,Origin,Point,ECC_Visibility,Params) && Hit.GetActor()==TargetPallet) Seen=true;
  }
@@ -1128,6 +1137,7 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   break;
  case EWarehouseAIState::ValidateJob:
  {
+  bReversePickup=false;
   const FString Resources=ValidateJobResources(ActiveJob);
   if (!Resources.IsEmpty()) { SetOperationError(Resources.Contains(TEXT("NO_ELEVATOR")) ? FName(TEXT("NO_ELEVATOR")) : Resources.Contains(TEXT("NO_DESTINATION_RESOURCE")) ? FName(TEXT("NO_DESTINATION_RESOURCE")) : FName(TEXT("NO_PALLET")),Resources);FaultAI(Status);break; }
   if (PalletClaimedByOther(TargetPallet)) { FaultAI(TEXT("PALLET RESERVED BY ANOTHER AGV")); break; }
@@ -1177,15 +1187,23 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   break;
  }
  case EWarehouseAIState::PlanPickup:
+ {
   if (AIElapsed<=Dt*1.5f)
    UE_LOG(LogTemp,Log,TEXT("AGV_PICKUP_TASK_LOCATION %s job=%s source=%s approach=%s snapshotOnly=%d observedTargetValid=%d observedTarget=%s"),
     *VehicleName,*ActiveJob.JobId,*TaskSourcePose().ToString(),*PalletApproach(TaskSourcePose(),220).ToString(),SensorMode==EWarehouseSensorMode::Autonomous,
     bObservedTargetValid,bObservedTargetValid ? *SensorObservedTarget.ToString() : TEXT("NONE"));
   if (BeginFloorTransfer(TaskSourcePose().GetLocation().Z,EWarehouseAIState::PlanPickup)) break;
-  if (PlanAutonomousRoute(PalletApproach(TaskSourcePose(),220)))
+  bool Found=PlanAutonomousRoute(PalletApproach(TaskSourcePose(),220));
+  if (!Found)
+  {
+   bReversePickup=!bReversePickup;
+   Found=PlanAutonomousRoute(PalletApproach(TaskSourcePose(),220));
+  }
+  if (Found)
   { Next(EWarehouseAIState::NavigatePickup,TEXT("NAVIGATION TO PICKUP")); bRouteStarted=true; }
   else StopFor(TEXT("OBSTACLE / NO PICKUP ROUTE"));
   break;
+ }
  case EWarehouseAIState::NavigatePickup:
   Route(PalletApproach(TaskSourcePose(),220),EWarehouseAIState::SlowApproach,TEXT("PALLET APPROACH - LOW SPEED"),EmptyTravelSpeedCm);
   break;
@@ -1217,14 +1235,35 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   break;
  }
  case EWarehouseAIState::CorrectFork:
-  if (LiftTo(FMath::Max(0.f,SourceHeight))) Next(EWarehouseAIState::InsertFork,TEXT("FORK INSERT - CREEP"));
+ {
+  // Centre the horizontal tines vertically in the sensed pallet pockets.
+  // The midpoint of the inserted length is 10 cm behind the pallet origin.
+  const float MidX=bReversePickup ? 10.f : -10.f;
+  const float PocketCentreZ=ObservedPallet.TransformPosition(FVector(MidX,0,6.75f)).Z;
+  const float TineCentreZ=Carriage->GetComponentTransform().TransformPosition(FVector(57.5f,0,6.5f)).Z;
+  if (LiftTo(FMath::Max(0.f,LiftOffset+PocketCentreZ-TineCentreZ))) Next(EWarehouseAIState::InsertFork,TEXT("FORK INSERT - CREEP"));
   break;
+ }
  case EWarehouseAIState::InsertFork:
-  // Fully insert both tines with 5 cm end clearance for native tyre settling.
-  if (MovePrecise(PalletApproach(ObservedPallet,65).GetLocation(),10,Dt)) Next(EWarehouseAIState::VerifyInsertion,TEXT("VERIFY BOTH TINES INSERTED"));
+ {
+  // Aim the physical carriage, which can be offset from the chassis pivot.
+  const FVector Offset=GetActorLocation()-Carriage->GetComponentLocation();
+  if (MovePrecise(PalletApproach(ObservedPallet,67.5f).GetLocation()+FVector(Offset.X,Offset.Y,0),10,Dt)) Next(EWarehouseAIState::VerifyInsertion,TEXT("VERIFY BOTH TINES INSERTED"));
   break;
+ }
  case EWarehouseAIState::VerifyInsertion:
-  if (!TargetPallet->CanEngage(Carriage->GetComponentTransform())) { BeginRecovery(AIState,TEXT("FORK INSERTION FAILED")); break; }
+  if (!TargetPallet->CanEngage(Carriage->GetComponentTransform()))
+  {
+   const FVector Mid=Carriage->GetComponentTransform().TransformPosition(FVector(57.5f,0,6.5f));
+   const float HeightError=6.75f-ObservedPallet.InverseTransformPosition(Mid).Z;
+   if (AIElapsed<1.f && FMath::Abs(HeightError)<1.f)
+   {
+    MoveLift(FMath::Max(0.f,LiftOffset+HeightError));
+    break;
+   }
+   UE_LOG(LogTemp,Log,TEXT("AGV_INSERT_REJECTED %s pocket_height_error=%.3f support_offset=%.3f"),*VehicleName,HeightError,TargetPallet->GetSupportLiftOffset(Carriage->GetComponentTransform()));
+   BeginRecovery(AIState,TEXT("FORK INSERTION FAILED")); break;
+  }
   PalletContactLiftCm=TargetPallet->GetSupportLiftOffset(Carriage->GetComponentTransform());
   if (PalletContactLiftCm<0) { BeginRecovery(AIState,TEXT("NO PALLET SUPPORT")); break; }
   Next(EWarehouseAIState::LiftLoad,TEXT("LIFT LOAD"));

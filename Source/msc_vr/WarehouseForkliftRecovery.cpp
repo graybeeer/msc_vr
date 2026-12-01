@@ -32,7 +32,7 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
   const float Ahead=FVector::DotProduct(Offset,GetActorForwardVector());
   AlignmentRetry=Ahead>0 && Ahead<=PalletDetectionRangeCm &&
    FMath::Abs(FVector::DotProduct(Offset,GetActorRightVector()))<=50.f &&
-   FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,Reference.Rotator().Yaw))<=15.f &&
+   FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,PalletApproach(Reference,0).Rotator().Yaw))<=15.f &&
    FMath::Abs(FloorBase(Reference.GetLocation().Z)-FloorBase(GetActorLocation().Z))<1.f;
  }
  bRetryInsertion=!bSupportingPallet && !bPalletReleased && IsValid(TargetPallet) &&

@@ -200,7 +200,7 @@ bool AWarehouseForklift::PalletOnForks() const
  return Local.X>=35 && Local.X<=85 && FMath::Abs(Local.Y)<=25 &&
   FMath::Abs(Local.Z+PalletContactLiftCm)<=5 &&
   FVector::DotProduct(GetActorUpVector(),TargetPallet->GetActorUpVector())>.94f &&
-  FVector::DotProduct(GetActorForwardVector(),TargetPallet->GetActorForwardVector())>.94f;
+  FMath::Abs(FVector::DotProduct(GetActorForwardVector(),TargetPallet->GetActorForwardVector()))>.94f;
 }
 void AWarehouseForklift::ConsumeEnergy(float Wh)
 {
@@ -509,7 +509,7 @@ bool AWarehouseForklift::MoveToLine(FVector Destination,float Speed,float Dt,flo
  }
  if (AIState==EWarehouseAIState::InsertFork)
  {
-  const float HeadingError=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,ObservedPallet.Rotator().Yaw));
+  const float HeadingError=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,PalletApproach(ObservedPallet,0).Rotator().Yaw));
   // Keep both long tines parallel to the sensed holes. Chasing a centimetre
   // lateral point error at the end otherwise turns the fork out of alignment.
   Curvature=FMath::Sign(Distance)*FMath::Clamp(HeadingError/25.f,-1.f/117.3f,1.f/117.3f);
