@@ -353,25 +353,39 @@ bool AWarehouseElevator::TraceCertifiedPlatformSupport(AWarehouseForklift* Vehic
 }
 bool AWarehouseElevator::IsCertifiedLandingSeam(AWarehouseForklift* Vehicle,const UStaticMeshComponent* Wheel,const FHitResult& Contact) const
 {
- // A tyre can span the real 6 cm shaft clearance while its centre ray lies
- // in air. Prove both coplanar bearings at this PLC-authorized doorway; this
- // does not grant a route over arbitrary gaps or disable physical contact.
+ // A tyre spans the 6 cm shaft clearance while its centre ray lies in air.
+ // Require both actual bearings at the PLC-authorized, aligned doorway.
  auto* Surface=Contact.GetComponent();
  if (!Wheel || !Wheel->GetStaticMesh() || !Surface || Surface->IsSimulatingPhysics() || !Contact.GetActor() ||
      !Contact.GetActor()->ActorHasTag(TEXT("WarehouseMapStructure")) ||
-     Contact.Normal.Z<.98f || Contact.PenetrationDepth>.5f) return false;
+     !Surface->IsQueryCollisionEnabled() || Surface->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Block ||
+     Contact.PenetrationDepth>.5f || !Platform || !Platform->GetStaticMesh()) return false;
  const FVector Local=GetActorTransform().InverseTransformPosition(Contact.ImpactPoint);
- if (Local.X<-182 || Local.X>-174 || FMath::Abs(Local.Y)>115 ||
+ const FBox DeckBounds=Platform->GetStaticMesh()->GetBoundingBox().TransformBy(Platform->GetComponentTransform().GetRelativeTransform(GetActorTransform()));
+ const FBox SlabBounds=Surface->Bounds.GetBox().TransformBy(GetActorTransform().Inverse());
+ const float DeckEdge=DeckBounds.Min.X,SlabEdge=SlabBounds.Max.X,Gap=DeckEdge-SlabEdge;
+ if (Gap<=0 || Gap>6.1f || Local.X<SlabEdge-.5f || Local.X>DeckEdge+.5f || FMath::Abs(Local.Y)>115 ||
      FMath::Abs(Contact.ImpactPoint.Z-FloorHeight(CurrentFloor))>.5f) return false;
  const FVector Centre=Wheel->GetComponentLocation();
- // A rotated world AABB grows as the tyre spins; it is not the tyre radius.
  const float Radius=Wheel->GetStaticMesh()->GetBoundingBox().GetExtent().Z*Wheel->GetComponentScale().GetAbs().Z;
- if (FVector::Dist2D(Centre,Contact.ImpactPoint)>Radius ||
-     FMath::Abs(Centre.Z-Radius-FloorHeight(CurrentFloor))>.5f) return false;
+ // A convex sweep may report a point farther along the straight slab edge
+ // than the tread. Test the wheel's span across the gap, and sample both
+ // supporting surfaces along the wheel's own path through the doorway.
+ const FVector LocalCentre=GetActorTransform().InverseTransformPosition(Centre);
+ if (Gap>Radius || LocalCentre.X<SlabEdge-.2f || LocalCentre.X>DeckEdge+.2f ||
+     FMath::Abs(LocalCentre.Y)>115 || FMath::Abs(LocalCentre.X-Local.X)>Radius) return false;
+ // At the middle of the measured gap a round tyre rests on both top edges,
+ // not on a plane beneath its centre. For an 8cm radius/6cm gap the physical
+ // sag is 0.585cm and the edge normal Z is 0.927. Allow 2mm for the convex
+ // tread/contact skin, while retaining actual coplanar bearings below.
+ const float SupportedHeight=FMath::Sqrt(FMath::Max(0.f,Radius*Radius-Gap*Gap*.25f));
+ const float ContactTolerance=.2f,MaxSag=Radius-SupportedHeight+ContactTolerance;
+ const float BottomOffset=Centre.Z-Radius-FloorHeight(CurrentFloor);
+ if (BottomOffset< -MaxSag || BottomOffset>.5f || Contact.Normal.Z<(SupportedHeight-ContactTolerance)/Radius) return false;
  FHitResult Deck,Slab;
- const FVector OnDeck=GetActorTransform().TransformPosition(FVector(-170,Local.Y,CurrentFloor*400));
+ const FVector OnDeck=GetActorTransform().TransformPosition(FVector(DeckEdge+5,LocalCentre.Y,CurrentFloor*400));
  if (!TraceCertifiedPlatformSupport(Vehicle,OnDeck,Deck)) return false;
- const FVector OnSlab=GetActorTransform().TransformPosition(FVector(-182.5f,Local.Y,CurrentFloor*400));
+ const FVector OnSlab=GetActorTransform().TransformPosition(FVector(SlabEdge-1.5f,LocalCentre.Y,CurrentFloor*400));
  FCollisionQueryParams Params(SCENE_QUERY_STAT(CertifiedLiftSeam),false,Vehicle);
  return Surface->LineTraceComponent(Slab,OnSlab+FVector(0,0,2),OnSlab-FVector(0,0,2),Params) &&
      Slab.ImpactNormal.Z>.98f && FMath::Abs(Slab.ImpactPoint.Z-Deck.ImpactPoint.Z)<.5f;

@@ -1,0 +1,558 @@
+{
+  "passed": true,
+  "detail": "2F exit confirmed, vehicle reservation released",
+  "events": [
+    {
+      "vehicle": "WH_AutonomousForklift",
+      "lift": "MZ_AGVElevator",
+      "pallet": "MZ_Pallet_L2_Left_1_0_0",
+      "floor2_z": 400.0
+    },
+    {
+      "t": 1.0,
+      "vehicle": "POWER ON - SELF CHECK",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2597.1,
+        -1350.01,
+        -0.01
+      ],
+      "landing_dist_xy": 2924.6,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 2.0,
+      "vehicle": "SELF CHECK PASSED",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2597.1,
+        -1350.01,
+        -0.01
+      ],
+      "landing_dist_xy": 2924.6,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 2.03,
+      "vehicle": "WORK QUEUED - LEAVE PARKING DOCK",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2597.1,
+        -1350.01,
+        -0.01
+      ],
+      "landing_dist_xy": 2924.6,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 6.03,
+      "vehicle": "WORK QUEUED - LEAVE PARKING DOCK",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2537.17,
+        -1350.5,
+        -0.01
+      ],
+      "landing_dist_xy": 2892.72,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 10.03,
+      "vehicle": "WORK QUEUED - LEAVE PARKING DOCK",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2479.62,
+        -1350.32,
+        -0.01
+      ],
+      "landing_dist_xy": 2862.4,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 10.43,
+      "vehicle": "READY - WAITING FOR WORK ORDER",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2478.73,
+        -1350.32,
+        -0.01
+      ],
+      "landing_dist_xy": 2861.94,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 10.47,
+      "vehicle": "WORK ORDER RECEIVED",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2478.72,
+        -1350.32,
+        -0.01
+      ],
+      "landing_dist_xy": 2861.94,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 10.5,
+      "vehicle": "PLAN PICKUP ROUTE",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2478.71,
+        -1350.32,
+        -0.01
+      ],
+      "landing_dist_xy": 2861.93,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 10.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2478.71,
+        -1350.32,
+        -0.01
+      ],
+      "landing_dist_xy": 2861.93,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 14.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        2154.96,
+        -1206.8,
+        -0.0
+      ],
+      "landing_dist_xy": 2579.78,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 18.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        1956.96,
+        -869.69,
+        -0.0
+      ],
+      "landing_dist_xy": 2189.85,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 22.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        1828.76,
+        -498.13,
+        -0.0
+      ],
+      "landing_dist_xy": 1800.24,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 26.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        1706.78,
+        -124.29,
+        -0.01
+      ],
+      "landing_dist_xy": 1413.66,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 30.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        1528.46,
+        224.26,
+        -0.0
+      ],
+      "landing_dist_xy": 1022.83,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 34.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        1258.42,
+        509.52,
+        -0.0
+      ],
+      "landing_dist_xy": 644.55,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 38.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        1027.78,
+        824.45,
+        -0.01
+      ],
+      "landing_dist_xy": 276.94,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 42.53,
+      "vehicle": "NAVIGATE TO ELEVATOR WAITING POINT",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        999.99,
+        1087.65,
+        -0.01
+      ],
+      "landing_dist_xy": 12.35,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 44.4,
+      "vehicle": "FMS CALL ELEVATOR",
+      "lift": "READY / 2000 KG MAX",
+      "xyz": [
+        999.88,
+        1098.54,
+        -0.01
+      ],
+      "landing_dist_xy": 1.47,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": false
+    },
+    {
+      "t": 46.37,
+      "vehicle": "WAIT FOR ARRIVAL / OPEN DOOR / ENTRY PERMISSION",
+      "lift": "CALLED FLOOR ALIGNED - OPEN",
+      "xyz": [
+        999.96,
+        1099.91,
+        -0.01
+      ],
+      "landing_dist_xy": 0.1,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 48.93,
+      "vehicle": "ENTER PLATFORM - PRECISE STOP",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.94,
+        1101.01,
+        -0.01
+      ],
+      "landing_dist_xy": 1.01,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 52.93,
+      "vehicle": "ENTER PLATFORM - PRECISE STOP",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.83,
+        1199.32,
+        -0.01
+      ],
+      "landing_dist_xy": 99.32,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 56.93,
+      "vehicle": "ENTER PLATFORM - PRECISE STOP",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.87,
+        1300.56,
+        -0.01
+      ],
+      "landing_dist_xy": 200.56,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 60.93,
+      "vehicle": "ENTER PLATFORM - PRECISE STOP",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.85,
+        1401.66,
+        -0.01
+      ],
+      "landing_dist_xy": 301.66,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 64.93,
+      "vehicle": "ENTER PLATFORM - PRECISE STOP",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.88,
+        1502.97,
+        -0.01
+      ],
+      "landing_dist_xy": 402.97,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 68.93,
+      "vehicle": "ENTER PLATFORM - PRECISE STOP",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.89,
+        1597.67,
+        -0.01
+      ],
+      "landing_dist_xy": 497.67,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 69.7,
+      "vehicle": "BOARDING CONFIRMED - WAIT FOR CLOSED DOORS / FLOOR TRANSFER",
+      "lift": "BOARDING CONFIRMED - SHARED CABIN DWELL",
+      "xyz": [
+        999.88,
+        1599.9,
+        -0.01
+      ],
+      "landing_dist_xy": 499.9,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 72.73,
+      "vehicle": "BOARDING CONFIRMED - WAIT FOR CLOSED DOORS / FLOOR TRANSFER",
+      "lift": "NEXT FLOOR REQUEST - CLOSE / LOCK",
+      "xyz": [
+        999.85,
+        1600.98,
+        -0.01
+      ],
+      "landing_dist_xy": 500.98,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 75.5,
+      "vehicle": "BOARDING CONFIRMED - WAIT FOR CLOSED DOORS / FLOOR TRANSFER",
+      "lift": "DOORS LOCKED - FLOOR TRANSFER",
+      "xyz": [
+        999.86,
+        1600.22,
+        -0.01
+      ],
+      "landing_dist_xy": 500.22,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 79.5,
+      "vehicle": "BOARDING CONFIRMED - WAIT FOR CLOSED DOORS / FLOOR TRANSFER",
+      "lift": "DOORS LOCKED - FLOOR TRANSFER",
+      "xyz": [
+        999.81,
+        1600.6,
+        134.65
+      ],
+      "landing_dist_xy": 500.6,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 83.5,
+      "vehicle": "BOARDING CONFIRMED - WAIT FOR CLOSED DOORS / FLOOR TRANSFER",
+      "lift": "DOORS LOCKED - FLOOR TRANSFER",
+      "xyz": [
+        999.72,
+        1602.68,
+        274.65
+      ],
+      "landing_dist_xy": 502.68,
+      "floor": 1,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 87.4,
+      "vehicle": "BOARDING CONFIRMED - WAIT FOR CLOSED DOORS / FLOOR TRANSFER",
+      "lift": "CALLED FLOOR ALIGNED - OPEN",
+      "xyz": [
+        999.62,
+        1602.26,
+        400.0
+      ],
+      "landing_dist_xy": 502.26,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 89.97,
+      "vehicle": "DESTINATION FLOOR / DOOR OPEN - EXIT",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.56,
+        1602.73,
+        399.99
+      ],
+      "landing_dist_xy": 502.73,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 93.97,
+      "vehicle": "DESTINATION FLOOR / DOOR OPEN - EXIT",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        1000.04,
+        1486.38,
+        399.99
+      ],
+      "landing_dist_xy": 386.38,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 96.0,
+      "vehicle": "OBSTACLE / CONTACT",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        1000.0,
+        1426.36,
+        399.71
+      ],
+      "landing_dist_xy": 326.36,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 97.0,
+      "vehicle": "RECHECK PATH / SAFETY ZONE",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.94,
+        1427.36,
+        399.31
+      ],
+      "landing_dist_xy": 327.36,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 101.0,
+      "vehicle": "RECHECK PATH / SAFETY ZONE",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        1000.14,
+        1315.4,
+        399.99
+      ],
+      "landing_dist_xy": 215.4,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 105.0,
+      "vehicle": "RECHECK PATH / SAFETY ZONE",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        999.96,
+        1195.63,
+        399.99
+      ],
+      "landing_dist_xy": 95.63,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 109.0,
+      "vehicle": "RECHECK PATH / SAFETY ZONE",
+      "lift": "FLOOR SERVED - DOORS OPEN",
+      "xyz": [
+        1000.0,
+        1100.52,
+        399.99
+      ],
+      "landing_dist_xy": 0.52,
+      "floor": 2,
+      "transfers": 0,
+      "reserved": true
+    },
+    {
+      "t": 109.1,
+      "vehicle": "FLOOR MAP SELECTED - RESUME TRANSPORT",
+      "lift": "EXIT CONFIRMED - RELEASE VEHICLE / RETAIN HUMAN REQUESTS",
+      "xyz": [
+        999.99,
+        1100.42,
+        399.99
+      ],
+      "landing_dist_xy": 0.42,
+      "floor": 2,
+      "transfers": 1,
+      "reserved": false
+    }
+  ]
+}

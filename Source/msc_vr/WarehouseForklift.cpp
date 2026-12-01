@@ -389,13 +389,15 @@ bool AWarehouseForklift::ClearToMove(FVector Delta, bool LiftOnly)
     (Hit.bStartPenetrating || Hit.Distance<=.2f);
    if (SensorDriven && !SensorKit->IsKnownComponent(Hit.GetComponent()) &&
        !MechanicalTargetContact) continue;
+   // Test the authorized landing edge before filtering for flat-floor normals.
+   if (!LiftOnly && Wheels.Contains(Part) && PartDelta.Z>=-.001f &&
+       IsValid(Elevator) && Elevator->IsCertifiedLandingSeam(this,Part,Hit)) continue;
    // A rolling tyre's convex sweep can return a slightly tilted wheel normal
    // against a flat floor. Confirm its actual bearing surface instead of
    // treating that ordinary rolling contact as an inward obstacle.
    if (!LiftOnly && Wheels.Contains(Part) && Hit.Normal.Z>.98f &&
        Hit.PenetrationDepth<.5f && PartDelta.Z>=-.001f)
    {
-    if (IsValid(Elevator) && Elevator->IsCertifiedLandingSeam(this,Part,Hit)) continue;
     FCollisionQueryParams Bearing(SCENE_QUERY_STAT(RollingTyreSupport),false,this);
     Bearing.AddIgnoredActors(GetPhysicalLoads());
     FHitResult Ground;
