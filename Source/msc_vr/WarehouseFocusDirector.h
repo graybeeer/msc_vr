@@ -10,6 +10,14 @@ class AWarehouseLogisticsTruck;
 class AWarehouseDamageSystem;
 class AWarehouseForklift;
 
+USTRUCT()
+struct FWarehouseFocusOrder
+{
+ GENERATED_BODY()
+ UPROPERTY() TWeakObjectPtr<AWarehousePallet> Pallet;
+ UPROPERTY() bool bUserRequested=false;
+};
+
 /** Background office/NPC coordination. The existing forklift and shipping systems execute the work. */
 UCLASS()
 class MSC_VR_API AWarehouseFocusDirector : public AActor
@@ -35,22 +43,23 @@ public:
  UFUNCTION(BlueprintPure,Category="Operations") FString GetSummary() const;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Operations") FString LastMessage;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Operations") int32 PendingOutboundCount=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Operations") int32 AutomaticOrderCount=0;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Operations") int32 AutomaticOrderCount=0;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Operations") int32 QuarantinedCount=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Operations") bool bWorkflowStarted=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Operations") bool bWorkflowStarted=false;
 
 private:
- bool bManualOperations=false;
+ friend struct FWarehouseSessionState;
+ UPROPERTY(SaveGame) bool bManualOperations=false;
  FString OperationsStatus;
  FString SupplyStatus;
  FString DispatchStatus;
- struct FPendingOrder { TWeakObjectPtr<AWarehousePallet> Pallet; bool bUserRequested=false; };
- TArray<FPendingOrder> PendingOrders;
- TSet<TWeakObjectPtr<AWarehousePallet>> StoppedOutboundPallets;
- TMap<TWeakObjectPtr<AWarehousePallet>,double> StoredSince;
- TMap<TWeakObjectPtr<AWarehouseLogisticsTruck>,double> OutboundVisitWaitStartedAt;
- TWeakObjectPtr<AWarehouseLogisticsTruck> InboundTruck;
- double NextAutomaticOrderAt=0;
+ using FPendingOrder=FWarehouseFocusOrder;
+ UPROPERTY(SaveGame) TArray<FWarehouseFocusOrder> PendingOrders;
+ UPROPERTY(SaveGame) TSet<TWeakObjectPtr<AWarehousePallet>> StoppedOutboundPallets;
+ UPROPERTY(SaveGame) TMap<TWeakObjectPtr<AWarehousePallet>,double> StoredSince;
+ UPROPERTY(SaveGame) TMap<TWeakObjectPtr<AWarehouseLogisticsTruck>,double> OutboundVisitWaitStartedAt;
+ UPROPERTY(SaveGame) TWeakObjectPtr<AWarehouseLogisticsTruck> InboundTruck;
+ UPROPERTY(SaveGame) double NextAutomaticOrderAt=0;
 
  bool Paused(FString& Reason) const;
  bool FleetRunning() const;

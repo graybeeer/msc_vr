@@ -20,6 +20,10 @@ namespace WarehouseExperimentStorage
  MSC_VR_API FString LayoutDirectory();
  MSC_VR_API bool CanCapture(UWorld* World,FString& Error);
  MSC_VR_API bool Capture(UWorld* World,const FString& Name,TSharedPtr<FJsonObject>& Snapshot,FString& Error);
+ MSC_VR_API bool SaveSession(UWorld* World,FString& Error);
+ MSC_VR_API bool HasSession();
+ MSC_VR_API bool ReadSession(TSharedPtr<FJsonObject>& Snapshot,FString& Error);
+ MSC_VR_API bool IsSession(const TSharedPtr<FJsonObject>& Snapshot);
  MSC_VR_API bool Validate(UWorld* World,const TSharedPtr<FJsonObject>& Snapshot,FString& Error);
  // On failure the caller must reload the pristine map before allowing simulation to run.
  MSC_VR_API bool ApplyBeforeBeginPlay(UWorld* World,const TSharedPtr<FJsonObject>& Snapshot,FString& Error);

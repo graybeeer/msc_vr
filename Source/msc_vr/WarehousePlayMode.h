@@ -46,6 +46,7 @@ public:
  static AWarehousePlayStage* Find(const UObject* Context);
  static bool IsPlay(const UObject* Context);
  static bool IsMenu(const UObject* Context);
+ static bool IsPlayAvailable();
  static FString StageMap(int32 Stage);
  static FString StageTitle(int32 Stage);
  static FString UnlockDescription(int32 Stage);

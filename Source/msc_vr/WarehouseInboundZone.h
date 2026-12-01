@@ -18,6 +18,17 @@ struct FWarehouseRackSlot
  UPROPERTY(EditAnywhere, BlueprintReadWrite) float CapacityKg=2000;
 };
 
+USTRUCT()
+struct FWarehouseInboundReservation
+{
+ GENERATED_BODY()
+ UPROPERTY() TWeakObjectPtr<AWarehouseForklift> Vehicle;
+ UPROPERTY() TWeakObjectPtr<AWarehousePallet> Pallet;
+ UPROPERTY() FString JobId;
+ UPROPERTY() TWeakObjectPtr<AActor> Rack;
+ UPROPERTY() FTransform Pose;
+};
+
 /** FMS staging dispatcher. Physical contacts and existing vehicle AI perform all transport. */
 UCLASS()
 class MSC_VR_API AWarehouseInboundZone : public AActor
@@ -29,9 +40,9 @@ public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inbound") FVector HalfSizeCm=FVector(190,270,80);
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inbound") TArray<TObjectPtr<AWarehouseForklift>> Fleet;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inbound") TArray<FWarehouseRackSlot> RackSlots;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Inbound") int32 DispatchedCount=0;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Inbound") int32 CompletedCount=0;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Inbound") int32 ConfirmedCount=0;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Inbound") int32 DispatchedCount=0;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Inbound") int32 CompletedCount=0;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Inbound") int32 ConfirmedCount=0;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Inbound") FString Status;
  // Training assumptions for an abstract receiving worker; seconds use the simulation clock.
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inbound|Inspection",meta=(ClampMin="0.1")) float InspectionSeconds=3.f;
@@ -49,18 +60,11 @@ public:
  // Repeat experiments supply the orders; receiving inspection and wrapping still run normally.
  bool bExternalDispatchOnly=false;
 private:
- struct FReservation
- {
-  TWeakObjectPtr<AWarehouseForklift> Vehicle;
-  TWeakObjectPtr<AWarehousePallet> Pallet;
-  FString JobId;
-  TWeakObjectPtr<AActor> Rack;
-  FTransform Pose;
- };
- TArray<FReservation> Reservations;
- TArray<TWeakObjectPtr<AWarehousePallet>> RequestedPallets;
- TSet<TWeakObjectPtr<AWarehousePallet>> StoppedPallets;
- TMap<TWeakObjectPtr<AWarehousePallet>,double> RetryAfter;
+ using FReservation=FWarehouseInboundReservation;
+ UPROPERTY(SaveGame) TArray<FWarehouseInboundReservation> Reservations;
+ UPROPERTY(SaveGame) TArray<TWeakObjectPtr<AWarehousePallet>> RequestedPallets;
+ UPROPERTY(SaveGame) TSet<TWeakObjectPtr<AWarehousePallet>> StoppedPallets;
+ UPROPERTY(SaveGame) TMap<TWeakObjectPtr<AWarehousePallet>,double> RetryAfter;
  struct FStableLoad
  {
   double Since=0;
@@ -71,7 +75,7 @@ private:
   double InspectionStarted=-1;
  };
  TMap<TWeakObjectPtr<AWarehousePallet>, FStableLoad> StableLoads;
- int64 NextInspectionSequence=0;
+ UPROPERTY(SaveGame) int64 NextInspectionSequence=0;
  bool IsBeingHandled(AWarehousePallet* Pallet,const TArray<AActor*>& Loads) const;
  FString CheckReceivingManifest(AWarehousePallet* Pallet,const TArray<AActor*>& Loads) const;
  bool SlotClear(int32 Index, AWarehousePallet* Pallet, const TArray<AActor*>& Loads, float Height, float Mass) const;

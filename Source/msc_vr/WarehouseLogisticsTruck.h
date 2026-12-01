@@ -25,6 +25,44 @@ struct FWarehouseTruckDoorPose
  UPROPERTY(EditAnywhere,BlueprintReadWrite) FTransform ClosedPose;
 };
 
+USTRUCT()
+struct FWarehouseTruckBodyState
+{
+ GENERATED_BODY()
+ UPROPERTY() TWeakObjectPtr<UPrimitiveComponent> Body;
+ UPROPERTY() bool Simulated=false;
+ UPROPERTY() bool Gravity=true;
+ UPROPERTY() TEnumAsByte<ECollisionEnabled::Type> Collision=ECollisionEnabled::NoCollision;
+};
+
+USTRUCT()
+struct FWarehouseTruckUnitMember
+{
+ GENERATED_BODY()
+ UPROPERTY() TWeakObjectPtr<AActor> Actor;
+ UPROPERTY() FTransform RelativePose;
+ UPROPERTY() bool bHidden=false;
+ UPROPERTY() bool bCollisionEnabled=true;
+};
+
+USTRUCT()
+struct FWarehouseTruckUnit
+{
+ GENERATED_BODY()
+ UPROPERTY() TWeakObjectPtr<AWarehousePallet> Pallet;
+ UPROPERTY() int32 Slot=INDEX_NONE;
+ UPROPERTY() float MassKg=0;
+ UPROPERTY() TArray<FWarehouseTruckUnitMember> Members;
+ UPROPERTY() TArray<FWarehouseTruckBodyState> Bodies;
+ UPROPERTY() FTransform LocalPalletPose;
+ struct FJointState
+ {
+  TWeakObjectPtr<UPhysicsConstraintComponent> Joint;
+  FTransform Frame1,Frame2;
+ };
+ TArray<FJointState> Joints;
+};
+
 /** Deliberately cinematic dock handling. Warehouse units retain their actors, recipes and damage. */
 UCLASS()
 class MSC_VR_API AWarehouseLogisticsTruck : public AActor
@@ -50,7 +88,7 @@ public:
  // Chassis, panels, open doors and work lights; never include the fixed dock leveller.
  UPROPERTY(EditInstanceOnly,BlueprintReadWrite,Category="Logistics") TArray<TObjectPtr<AActor>> TruckParts;
  UPROPERTY(EditInstanceOnly,BlueprintReadWrite,Category="Logistics") TArray<FWarehouseTruckDoorPose> RearDoors;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics") bool bRearDoorsClosed=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics") bool bRearDoorsClosed=false;
  UPROPERTY(EditInstanceOnly,BlueprintReadWrite,Category="Logistics") TObjectPtr<AActor> DockAnchor;
  // Pallet bottom-centre poses relative to this actor. Size is in each slot's local axes.
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Logistics") TArray<FTransform> LoadSlots;
@@ -59,18 +97,18 @@ public:
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Logistics",meta=(ClampMin="1")) float RatedPayloadKg=6000;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Logistics",meta=(ClampMin="0.1")) float TransferIntervalSeconds=3;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Logistics",meta=(ClampMin="1")) float DepartureSpeedCm=300;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics") EWarehouseTruckState State=EWarehouseTruckState::AtDock;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics") FString Status;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics") EWarehouseTruckState State=EWarehouseTruckState::AtDock;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics") FString Status;
  // Educational service-time assumptions, not certified dock safety control.
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Logistics|Dock",meta=(ClampMin="0")) float DockPreparationSeconds=3;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Logistics|Dock",meta=(ClampMin="0")) float DockClearanceSeconds=2;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") EWarehouseDockServiceState DockServiceState=EWarehouseDockServiceState::Awaiting;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") FString DockServiceStatus;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") float DockServiceRemainingSeconds=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") bool bVehicleRestrained=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") bool bDockDoorOpen=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") bool bLevellerReady=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Visit") int32 VisitNumber=1;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") EWarehouseDockServiceState DockServiceState=EWarehouseDockServiceState::Awaiting;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") FString DockServiceStatus;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") float DockServiceRemainingSeconds=0;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") bool bVehicleRestrained=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") bool bDockDoorOpen=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Dock") bool bLevellerReady=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Logistics|Visit") int32 VisitNumber=1;
  UFUNCTION(BlueprintPure,Category="Logistics|Visit") FString GetVisitId() const;
  UFUNCTION(BlueprintCallable,Category="Logistics|Dock") bool PrepareDock();
  UFUNCTION(BlueprintPure,Category="Logistics|Dock") bool IsDockPrepared() const;
@@ -95,48 +133,27 @@ public:
  UFUNCTION(BlueprintPure,Category="Logistics") bool IsManifestReady() const { return InitialManifest.IsEmpty() && !bInitialManifestError; }
  UFUNCTION(BlueprintCallable,Category="Logistics") bool RetryInitialManifest();
 private:
+ friend struct FWarehouseSessionState;
  UPROPERTY(VisibleAnywhere,Category="Logistics|Driver") TObjectPtr<UPoseableMeshComponent> DriverMesh;
- struct FBodyState
- {
-  TWeakObjectPtr<UPrimitiveComponent> Body;
-  bool Simulated=false,Gravity=true;
-  ECollisionEnabled::Type Collision=ECollisionEnabled::NoCollision;
- };
- struct FUnitMember
- {
-  TWeakObjectPtr<AActor> Actor;
-  FTransform RelativePose;
-  bool bHidden=false,bCollisionEnabled=true;
- };
- struct FUnit
- {
-  TWeakObjectPtr<AWarehousePallet> Pallet;
-  int32 Slot=INDEX_NONE;
-  float MassKg=0;
-  TArray<FUnitMember> Members;
-  TArray<FBodyState> Bodies;
-  struct FJointState
-  {
-   TWeakObjectPtr<UPhysicsConstraintComponent> Joint;
-   FTransform Frame1,Frame2;
-  };
-  TArray<FJointState> Joints;
-  FTransform LocalPalletPose;
- };
- TArray<FUnit> Units;
- TArray<FUnit> ArchivedUnits;
- TArray<TWeakObjectPtr<AWarehousePallet>> InitialManifest;
- TArray<FUnitMember> DockParts;
- TArray<FUnitMember> DepartureParts;
+ using FBodyState=FWarehouseTruckBodyState;
+ using FUnitMember=FWarehouseTruckUnitMember;
+ using FUnit=FWarehouseTruckUnit;
+ UPROPERTY(SaveGame) TArray<FWarehouseTruckUnit> Units;
+ UPROPERTY(SaveGame) TArray<FWarehouseTruckUnit> ArchivedUnits;
+ UPROPERTY(SaveGame) TArray<TWeakObjectPtr<AWarehousePallet>> InitialManifest;
+ UPROPERTY(SaveGame) TArray<FWarehouseTruckUnitMember> DockParts;
+ UPROPERTY(SaveGame) TArray<FWarehouseTruckUnitMember> DepartureParts;
  FTransform LastPose;
- float MeasuredSpeedCm=0,TransferRemaining=0;
- int32 RouteIndex=0;
- TArray<FVector> ReturnRoute;
- FTransform ReturnDockPose;
- float DockServiceElapsed=0,DockServiceDuration=0;
- bool bConfigurationUnavailable=false;
- EWarehouseTruckState StateBeforeConfigurationFailure=EWarehouseTruckState::AtDock;
- bool bInitialManifestError=false;
+ float MeasuredSpeedCm=0;
+ UPROPERTY(SaveGame) float TransferRemaining=0;
+ UPROPERTY(SaveGame) int32 RouteIndex=0;
+ UPROPERTY(SaveGame) TArray<FVector> ReturnRoute;
+ UPROPERTY(SaveGame) FTransform ReturnDockPose;
+ UPROPERTY(SaveGame) float DockServiceElapsed=0;
+ UPROPERTY(SaveGame) float DockServiceDuration=0;
+ UPROPERTY(SaveGame) bool bConfigurationUnavailable=false;
+ UPROPERTY(SaveGame) EWarehouseTruckState StateBeforeConfigurationFailure=EWarehouseTruckState::AtDock;
+ UPROPERTY(SaveGame) bool bInitialManifestError=false;
  bool PartsValid() const;
  bool Fail(const FString& Message);
  bool Transfer(AWarehousePallet* Pallet,int32 SlotIndex,bool IntoTruck,FTransform WorldDestination,const TArray<AActor*>* InitialCargo=nullptr);

@@ -30,7 +30,7 @@ performance = unreal.get_default_object(unreal.load_class(None, '/Script/UnrealE
 old_throttle = performance.get_editor_property('bThrottleCPUWhenNotForeground')
 performance.set_editor_property('bThrottleCPUWhenNotForeground', False)
 report = dict(passed=False, rendered=rendered, checks=[], screenshots=[], osInputTested=False,
-              scope='Production loading subsystem in PIE; nested tasks and native MainMenu/Stage1 map travel',
+              scope='Production loading subsystem in PIE; nested tasks and MainMenu/administrator warehouse travel',
               exclusions=['Standalone MoviePlayer thread', 'Packaged startup', 'OS key/mouse input', 'Performance improvement comparison'])
 started = time.monotonic()
 phase = 'start'
@@ -221,19 +221,21 @@ def tick_impl(delta_seconds):
         assert counters()['started'] == before['started'], 'Rejected navigation started a loading screen'
         check('rejected_navigation_does_not_leave_loading_active')
         map_started, map_completed = counters()['started'], counters()['completed']
-        assert pc.open_play_mode(1), 'Stage 1 must be available without changing campaign progress'
-        enter('stage')
+        assert not pc.open_play_mode(1), 'Paused play mode must not open'
+        assert pc.open_play_mode(-1), 'The administrator warehouse must open'
+        enter('warehouse')
         return
-    if phase == 'stage':
+    if phase == 'warehouse':
         stages = unreal.GameplayStatics.get_all_actors_of_class(game, unreal.WarehousePlayStage)
-        if not stages or stages[0].get_editor_property('stage_index') != 1 or loading.is_loading():
+        if stages or loading.is_loading():
             return
         assert loading.get_path_name() == subsystem_identity, 'Map transition replaced the game-instance loading service'
         assert counters()['started'] > map_started and counters()['completed'] > map_completed
-        assert loading.get_active_task_count() == 0 and pc.is_layout_editing()
+        assert loading.get_active_task_count() == 0
         if rendered:
             assert counters()['last_paint'] > 0
-        check('menu_to_stage_native_map_load_restores_ready_layout', **counters())
+        check('menu_to_warehouse_native_map_load_removes_loading', **counters())
+        pc.set_layout_editing(True)
         pc.set_layout_editing(False)
         assert not pc.is_layout_editing() and not unreal.GameplayStatics.is_game_paused(game)
         pc.set_layout_editing(True)

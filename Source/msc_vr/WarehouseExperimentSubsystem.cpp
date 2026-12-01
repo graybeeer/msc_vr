@@ -21,6 +21,7 @@
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -89,6 +90,46 @@ TStatId UWarehouseExperimentSubsystem::GetStatId() const { RETURN_QUICK_DECLARE_
 TArray<WarehouseExperimentStorage::FLayoutInfo> UWarehouseExperimentSubsystem::GetLayouts() const { return WarehouseExperimentStorage::List(); }
 FString UWarehouseExperimentSubsystem::GetOutputDirectory() const { return FPaths::ConvertRelativePathToFull(RootDirectory()); }
 FWarehouseExperimentSummary UWarehouseExperimentSubsystem::GetLiveSummary() const { return Metrics ? Metrics->GetSummary() : FWarehouseExperimentSummary(); }
+
+bool UWarehouseExperimentSubsystem::HasSavedSession() const
+{
+ return WarehouseExperimentStorage::HasSession();
+}
+
+bool UWarehouseExperimentSubsystem::SaveSessionAndExit()
+{
+ auto* World=GetWorld();
+ if (!World || !World->HasBegunPlay() || AWarehousePlayStage::Find(World) || bLoading || bBatchRunning)
+ { SessionMessage=TEXT("창고를 운영하는 중에 저장할 수 있습니다. 진행 중인 실험이나 불러오기를 마치세요.");return false; }
+ const FString Menu=AWarehousePlayStage::StageMap(0);
+ if (!FPackageName::DoesPackageExist(Menu)) { SessionMessage=TEXT("메인 메뉴를 열 수 없습니다.");return false; }
+ const bool WasPaused=UGameplayStatics::IsGamePaused(World);
+ if (!WasPaused && !UGameplayStatics::SetGamePaused(World,true))
+ { SessionMessage=TEXT("시뮬레이션을 잠시 멈출 수 없어 저장하지 못했습니다.");return false; }
+ WarehouseLoading::FScopedTask Loading(World,TEXT("창고 진행 상황을 저장하고 있습니다."));
+ const bool Saved=WarehouseExperimentStorage::SaveSession(World,SessionMessage);
+ if (!WasPaused) UGameplayStatics::SetGamePaused(World,false);
+ if (!Saved) return false;
+ SessionMessage=TEXT("창고 진행 상황을 저장했습니다.");
+ UGameplayStatics::OpenLevel(World,FName(*Menu));
+ return true;
+}
+
+bool UWarehouseExperimentSubsystem::ContinueSession()
+{
+ auto* World=GetWorld();
+ if (!World || !AWarehousePlayStage::IsMenu(World) || bLoading || bBatchRunning) return false;
+ WarehouseLoading::FScopedTask Loading(World,TEXT("창고 저장 파일을 확인하고 있습니다."));
+ TSharedPtr<FJsonObject> Snapshot;
+ if (!WarehouseExperimentStorage::ReadSession(Snapshot,SessionMessage)) return false;
+ const FString Map=WarehouseExperimentStorage::Describe(Snapshot).MapPackage;
+ if (!FPackageName::DoesPackageExist(Map)) { SessionMessage=TEXT("저장한 창고 지도를 찾을 수 없습니다.");return false; }
+ PendingSnapshot=MoveTemp(Snapshot);BaseMap=Map;bLoading=true;bPrepared=false;RestoreError.Reset();
+ SessionMessage=TEXT("저장한 창고를 불러오는 중입니다.");
+ UGameplayStatics::SetGamePaused(World,false);
+ UGameplayStatics::OpenLevel(World,FName(*Map));
+ return true;
+}
 
 TArray<FWarehouseExperimentChoice> UWarehouseExperimentSubsystem::GetOrderSources() const
 {
@@ -318,7 +359,7 @@ void UWarehouseExperimentSubsystem::WorldInitialized(const UWorld::FActorsInitia
   bNeedRollback=true;return;
  }
  // Loading an initial layout must not schedule new work before the user can edit it.
- DisableUnscheduledWork(World);
+ if (!WarehouseExperimentStorage::IsSession(PendingSnapshot)) DisableUnscheduledWork(World);
  for(TActorIterator<AWarehouseForklift> It(World);It;++It)
  {
   RestoreAutoStart.Add(*It,It->bAutoStart);It->bAutoStart=false;
@@ -438,8 +479,14 @@ void UWarehouseExperimentSubsystem::Tick(float)
  auto* World=GetWorld();if (!World || !World->HasBegunPlay()) return;
  if (bNeedRollback)
  {
+  const bool Session=WarehouseExperimentStorage::IsSession(PendingSnapshot);
   bNeedRollback=false;bLoading=false;bBatchRunning=false;bStartNext=false;bPrepared=false;PendingSnapshot.Reset();AppliedWorld.Reset();
   RestoreAutoStart.Reset();
+  if (Session)
+  {
+   PreviousTicks.Reset();SessionMessage=TEXT("저장한 진행을 불러오지 못했습니다. ")+RestoreError;
+   UGameplayStatics::OpenLevel(World,FName(*AWarehousePlayStage::StageMap(0)));return;
+  }
   LastMessage=TEXT("배치 복원 실패로 원본 맵을 다시 엽니다: ")+RestoreError;UGameplayStatics::OpenLevel(World,FName(*BaseMap));return;
  }
  if (bStartNext) { BeginNextRun();return; }
@@ -456,6 +503,11 @@ void UWarehouseExperimentSubsystem::Tick(float)
    // BeginPlay has passed, so restoring the setting cannot schedule its startup timer.
    for (const auto& Pair:RestoreAutoStart) if (Pair.Key.IsValid()) Pair.Key->bAutoStart=Pair.Value;
    RestoreAutoStart.Reset();
+   if (WarehouseExperimentStorage::IsSession(PendingSnapshot))
+   {
+    bLoading=false;bPrepared=false;PendingSnapshot.Reset();
+    SessionMessage=TEXT("저장한 진행 상황을 복원했습니다.");return;
+   }
    if (!bBatchRunning)
    {
     WarehouseExperimentStorage::ResetInitialVelocities(World);

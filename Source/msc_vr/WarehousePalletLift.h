@@ -34,17 +34,17 @@ public:
  // Opt-in powered roller carrier; legacy manually loaded lifts keep their original mesh/physics.
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Pallet Lift|Conveyor") bool bPoweredConveyor=false;
  UFUNCTION(BlueprintCallable,Category="Pallet Lift|Conveyor") bool SetPoweredConveyor(bool Enabled);
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift|Conveyor") TObjectPtr<AActor> ReservedConveyor;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift|Conveyor") TObjectPtr<AActor> ReservedConveyor;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Pallet Lift",meta=(ClampMin="1",ClampMax="2000")) float RatedMassKg=2000.f;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Pallet Lift",meta=(ClampMin="1",ClampMax="50")) float TravelSpeedCm=35.f;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") float ConveyorHeightCm=40.f;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") EWarehousePalletLiftState State=EWarehousePalletLiftState::Idle;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") FString Status=TEXT("READY / ONE PALLET / 2000 KG");
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") int32 CurrentFloor=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") int32 DestinationFloor=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") int32 CompletedTransfers=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") TObjectPtr<AWarehousePallet> AcceptedPallet;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") float PayloadMassKg=0.f;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") EWarehousePalletLiftState State=EWarehousePalletLiftState::Idle;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") FString Status=TEXT("READY / ONE PALLET / 2000 KG");
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") int32 CurrentFloor=0;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") int32 DestinationFloor=0;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") int32 CompletedTransfers=0;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") TObjectPtr<AWarehousePallet> AcceptedPallet;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") float PayloadMassKg=0.f;
  // Authoring cutout origin; runtime BeginPlay captures the installed transform.
  UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Layout") FVector InitialShaftPosition;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Layout") FVector2D OpeningSizeCm=FVector2D(180,180);
@@ -72,24 +72,25 @@ public:
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") TObjectPtr<UStaticMeshComponent> Platform;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Pallet Lift") TArray<TObjectPtr<UStaticMeshComponent>> Gates;
 private:
+ friend struct FWarehouseSessionState;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UTextRenderComponent> Display;
  UPROPERTY(Transient) TObjectPtr<UPhysicsConstraintComponent> PlatformJoint;
  UPROPERTY(Transient) TArray<TObjectPtr<UPhysicsConstraintComponent>> GateJoints;
  UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GuideAnchor;
- UPROPERTY(Transient) TArray<TObjectPtr<AActor>> Payload;
+ UPROPERTY(SaveGame, Transient) TArray<TObjectPtr<AActor>> Payload;
  UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> CarrierRollers;
  UPROPERTY(Transient) TArray<TObjectPtr<UPhysicsConstraintComponent>> CarrierRollerJoints;
  float CarrierCommandCm=0.f;
  float CarrierRampedCm=0.f;
  float CarrierCommandAge=1.f;
  float PlatformTopOffsetCm=5.f;
- float PlatformHeightCm=40.f;
- float PlatformTargetCm=40.f;
- float DoorOpeningCm=0.f;
+ UPROPERTY(SaveGame) float PlatformHeightCm=40.f;
+ UPROPERTY(SaveGame) float PlatformTargetCm=40.f;
+ UPROPERTY(SaveGame) float DoorOpeningCm=0.f;
  float SincePayloadCheck=0.f;
  float StationarySeconds=0.f;
- bool bLoadedTransfer=false;
- FString LoadInterlock;
+ UPROPERTY(SaveGame) bool bLoadedTransfer=false;
+ UPROPERTY(SaveGame) FString LoadInterlock;
  FString ValidateLoad(AWarehousePallet* Pallet,TArray<AActor*>& Loads,float& MassKg) const;
  bool PortalClear() const;
  bool CabinFreeOfPeopleAndVehicles() const;

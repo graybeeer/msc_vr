@@ -39,11 +39,11 @@ struct FWarehouseShipmentLine
  UPROPERTY(BlueprintReadOnly) bool bLoaded=false;
  UPROPERTY(BlueprintReadOnly) bool bPrepared=false;
  UPROPERTY(BlueprintReadOnly) bool bOperatorStopped=false;
- double RetryDispatchAt=0;
- double PreparationStartedAt=-1;
- bool bDeliveryReported=false;
+ UPROPERTY(SaveGame) double RetryDispatchAt=0;
+ UPROPERTY(SaveGame) double PreparationStartedAt=-1;
+ UPROPERTY(SaveGame) bool bDeliveryReported=false;
  UPROPERTY(BlueprintReadOnly) FString Status;
- double StableSince=-1;
+ UPROPERTY(SaveGame) double StableSince=-1;
 };
 
 USTRUCT(BlueprintType)
@@ -65,10 +65,10 @@ struct FWarehouseShipment
  UPROPERTY(BlueprintReadOnly) double StartedAt=0;
  UPROPERTY(BlueprintReadOnly) double FinishedAt=-1;
  UPROPERTY(BlueprintReadOnly) double ElapsedSeconds=0;
- double NextTransferAt=0;
- double NextDispatchAt=0;
- double InboundDepartureAt=-1;
- bool bRecoveredInboundHandover=false;
+ UPROPERTY(SaveGame) double NextTransferAt=0;
+ UPROPERTY(SaveGame) double NextDispatchAt=0;
+ UPROPERTY(SaveGame) double InboundDepartureAt=-1;
+ UPROPERTY(SaveGame) bool bRecoveredInboundHandover=false;
 };
 
 USTRUCT(BlueprintType)
@@ -85,9 +85,9 @@ struct FWarehouseShippingPlan
  UPROPERTY(BlueprintReadOnly) FString Status;
  UPROPERTY(BlueprintReadOnly) FString ShipmentId;
  UPROPERTY(BlueprintReadOnly) int32 InboundUnits=0;
- int32 ProductIndex=INDEX_NONE;
- bool bManifestQueued=false;
- TMap<FString,int32> OutboundQuantities;
+ UPROPERTY(SaveGame) int32 ProductIndex=INDEX_NONE;
+ UPROPERTY(SaveGame) bool bManifestQueued=false;
+ UPROPERTY(SaveGame) TMap<FString,int32> OutboundQuantities;
 };
 
 /** Manifest and handover control. Only truck handling is a cinematic shortcut. */
@@ -101,18 +101,18 @@ public:
  static AWarehouseShippingSystem* Find(const AActor* Context);
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Shipping") TArray<FWarehouseShippingZone> Zones;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Shipping") TArray<TObjectPtr<AWarehouseLogisticsTruck>> Trucks;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Shipping") TArray<FWarehouseShipment> Shipments;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Shipping") TArray<FWarehouseShippingPlan> ShippingPlans;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Shipping") FString LastMessage;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Shipping") TArray<FWarehouseShipment> Shipments;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Shipping") TArray<FWarehouseShippingPlan> ShippingPlans;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Category="Shipping") FString LastMessage;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Operations",meta=(ClampMin="0.1")) float OutboundPreparationSeconds=4;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Operations",meta=(ClampMin="1")) int32 OutboundPreparationStations=1;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Operations",meta=(ClampMin="5")) float VisitIntervalSeconds=45;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Operations",meta=(ClampMin="1",ClampMax="1000")) int32 MaxGeneratedUnits=24;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Operations") int32 ScenarioSeed=20261029;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Operations") TObjectPtr<AWarehouseLogisticsTruck> RepeatingInboundTruck;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Operations") bool bContinuousOperations=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Operations") int32 GeneratedUnits=0;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Operations") FString OperationsStatus;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Operations") bool bContinuousOperations=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Operations") int32 GeneratedUnits=0;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Operations") FString OperationsStatus;
  UFUNCTION(BlueprintCallable,Category="Operations") bool SetContinuousOperations(bool Enabled);
  UFUNCTION(BlueprintPure,Category="Operations") float GetTruckVisitInterval(bool bInbound) const;
  UFUNCTION(BlueprintPure,Category="Operations") FString GetOperationsSummary() const;
@@ -129,13 +129,13 @@ public:
  // Call only after a committed edit, never while Advance holds a reference to Zones.
  UFUNCTION(BlueprintCallable,Category="Shipping") void RefreshLayoutCatalog();
 private:
- int32 NextShipment=1;
- int32 NextShippingPlan=1;
- double NextShippingPlanCheck=0;
- double NextOperationsAt=0;
- double InboundVisitWaitStartedAt=-1;
- int32 WaitingInboundVisit=0;
- TWeakObjectPtr<AWarehouseLogisticsTruck> ActiveInboundTruck;
+ UPROPERTY(SaveGame) int32 NextShipment=1;
+ UPROPERTY(SaveGame) int32 NextShippingPlan=1;
+ UPROPERTY(SaveGame) double NextShippingPlanCheck=0;
+ UPROPERTY(SaveGame) double NextOperationsAt=0;
+ UPROPERTY(SaveGame) double InboundVisitWaitStartedAt=-1;
+ UPROPERTY(SaveGame) int32 WaitingInboundVisit=0;
+ UPROPERTY(SaveGame) TWeakObjectPtr<AWarehouseLogisticsTruck> ActiveInboundTruck;
  void AdvanceOperations();
  void AdvanceShippingPlans();
  bool GenerateArrival(AWarehouseLogisticsTruck* Truck,int32 Units=1,int32 ProductIndex=INDEX_NONE,int32 PlanId=0,const FString& ProductName=FString());

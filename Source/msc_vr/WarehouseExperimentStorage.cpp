@@ -10,6 +10,8 @@
 #include "WarehouseElevator.h"
 #include "WarehouseElevatorLayout.h"
 #include "WarehouseForklift.h"
+#include "WarehouseFocusDirector.h"
+#include "WarehouseOperationsSettings.h"
 #include "WarehouseInboundZone.h"
 #include "WarehouseLayoutEditor.h"
 #include "WarehouseLayoutInventory.h"
@@ -18,10 +20,13 @@
 #include "WarehousePallet.h"
 #include "WarehousePalletLift.h"
 #include "WarehouseShippingSystem.h"
+#include "WarehouseSimulationClock.h"
 #include "msc_vrCharacter.h"
 #include "msc_vrPlayerController.h"
 #include "Components/LightComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -34,10 +39,13 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
@@ -61,7 +69,7 @@ namespace
  FValue String(const FString& S) { return MakeShared<FJsonValueString>(S); }
  FValue Object(const FObject& O) { return MakeShared<FJsonValueObject>(O); }
  bool Fail(FString& Error,const FString& Text) { Error=Text;return false; }
- bool IsDataActor(const AActor* A)
+ bool IsDataActor(const AActor* A,bool Session=false)
  {
   if (!IsValid(A) || A->IsActorBeingDestroyed()) return false;
   const FString Class=A->GetClass()->GetPathName();
@@ -69,10 +77,10 @@ namespace
   if (!Class.StartsWith(TEXT("/Script/msc_vr.Warehouse"))) return false;
   return !Class.Contains(TEXT("SimulationClock")) && !Class.Contains(TEXT("TransportVisualizer")) &&
    !Class.Contains(TEXT("ConstructionEditor")) && !Class.Contains(TEXT("ObserverWallFade")) &&
-   !Class.Contains(TEXT("FocusDirector")) && !Class.Contains(TEXT("Experiment"));
+   (Session || !Class.Contains(TEXT("FocusDirector"))) && !Class.Contains(TEXT("Experiment"));
  }
  bool AllowedActorClass(UClass* Type)
- { return Type && Type->IsChildOf(AActor::StaticClass()) && (Type->IsChildOf(ALight::StaticClass()) || IsDataActor(Type->GetDefaultObject<AActor>())); }
+ { return Type && Type->IsChildOf(AActor::StaticClass()) && (Type->IsChildOf(ALight::StaticClass()) || IsDataActor(Type->GetDefaultObject<AActor>(),true)); }
  bool IsProperty(const UObject* O,const FProperty* P)
  {
   if (P->HasAnyPropertyFlags(CPF_Transient|CPF_Deprecated|CPF_DuplicateTransient|CPF_BlueprintAssignable)) return false;
@@ -133,10 +141,10 @@ namespace
   Pose=FTransform(Rotation,Position,Scale);return true;
  }
  FValue Encode(FProperty* P,const void* Address,const FActors& Actors,FString& Error);
- FObject EncodeProperties(UObject* O,const FActors& Actors,FString& Error)
+ FObject EncodeProperties(UObject* O,const FActors& Actors,FString& Error,bool Session=false)
  {
   auto Result=MakeShared<FJsonObject>();
-  for (TFieldIterator<FProperty> It(O->GetClass());It;++It) if (IsProperty(O,*It))
+  for (TFieldIterator<FProperty> It(O->GetClass());It;++It) if (Session ? It->HasAnyPropertyFlags(CPF_SaveGame) : IsProperty(O,*It))
   { auto V=Encode(*It,It->ContainerPtrToValuePtr<void>(O),Actors,Error);if (!Error.IsEmpty()) return nullptr;Result->SetField(It->GetName(),V); }
   return Result;
  }
@@ -239,13 +247,13 @@ namespace
   if (const auto* Numeric=CastField<FNumericProperty>(P);Numeric && Numeric->IsFloatingPoint() && !FMath::IsFinite(Numeric->GetFloatingPointPropertyValue(Address))) return Fail(Error,TEXT("유한하지 않은 값: ")+P->GetName());
   return true;
  }
- bool DecodeProperties(UObject* Target,const FObject& Data,const FActors& Actors,FString& Error)
+ bool DecodeProperties(UObject* Target,const FObject& Data,const FActors& Actors,FString& Error,bool Session=false)
  {
   if (!Data) return false;
   for (const auto& Pair:Data->Values)
   {
    auto* P=FindFProperty<FProperty>(Target->GetClass(),*Pair.Key);
-   if (!P || !IsProperty(Target,P)) return Fail(Error,TEXT("지원하지 않는 저장 속성: ")+Target->GetName()+TEXT(".")+FString(*Pair.Key));
+   if (!P || !(Session ? P->HasAnyPropertyFlags(CPF_SaveGame) : IsProperty(Target,P))) return Fail(Error,TEXT("지원하지 않는 저장 속성: ")+Target->GetName()+TEXT(".")+FString(*Pair.Key));
    if (!Decode(P,P->ContainerPtrToValuePtr<void>(Target),Pair.Value,Actors,Error)) return false;
   }
   return true;
@@ -318,7 +326,120 @@ namespace
   return true;
  }
  bool SafeId(const FString& Id) { FGuid Guid;return FGuid::ParseExact(Id,EGuidFormats::Digits,Guid); }
+ FString SessionPath(int32 Slot)
+ {
+  FString Folder=FPaths::ProjectSavedDir()/TEXT("WarehouseSession");
+#if WITH_EDITOR
+  if (FParse::Param(FCommandLine::Get(),TEXT("WarehouseSessionTest"))) Folder/=TEXT("Test");
+#endif
+  return Folder/FString::Printf(TEXT("Progress%d.json"),Slot);
+ }
 }
+
+struct FWarehouseSessionState
+{
+ static FTransform RigPartPose(const AWarehouseForklift& Vehicle,const USceneComponent* Part)
+ {
+  for (const auto& Saved:Vehicle.RepairParts) if (Saved.Component.Get()==Part)
+   return Saved.Pose.GetRelativeTransform(Vehicle.InitialPlacement)*Vehicle.GetActorTransform();
+  return Part->GetComponentTransform();
+ }
+
+ static bool RestoreWrap(AWarehousePallet& Pallet,const TArray<AActor*>& Loads)
+ {
+  TArray<AWarehouseCargo*> Cargo;
+  for (AActor* Actor:Loads)
+  {
+   auto* Box=Cast<AWarehouseCargo>(Actor);
+   if (!Box || Cargo.Contains(Box) || Box->GetWrappedPallet()) return false;
+   Cargo.Add(Box);
+  }
+  return !Cargo.IsEmpty() && Pallet.ApplyWrap(Cargo);
+ }
+
+ static void ResumeVehicle(AWarehouseForklift& Vehicle)
+ {
+  Vehicle.BrakeDrive();
+  Vehicle.DesiredLift=Vehicle.LiftMotorTarget=Vehicle.LiftOffset;
+  for (auto& Part:Vehicle.RepairParts)
+   Part.Pose=Part.Pose.GetRelativeTransform(Vehicle.GetActorTransform())*Vehicle.InitialPlacement;
+  if (Vehicle.bMechanicalFailure)
+  {
+   Vehicle.bPowered=false;
+   Vehicle.Beacon->SetLightColor(FLinearColor::Red);Vehicle.Beacon->SetIntensity(1800);
+   Vehicle.SetStatus(TEXT("상태:고장, E:수리 후 재배치"));return;
+  }
+  if (!Vehicle.bAutonomousMode) return;
+
+  auto Resume=EWarehouseAIState::Ready;
+  if (Vehicle.bFloorTransfer && IsValid(Vehicle.Elevator))
+  {
+   const auto Previous=Vehicle.AIState==EWarehouseAIState::Paused || Vehicle.AIState==EWarehouseAIState::Fault ? Vehicle.ResumeAI :
+    Vehicle.AIState==EWarehouseAIState::WaitingObstacle ? Vehicle.WaitResumeAI : Vehicle.AIState;
+   Resume=Previous>=EWarehouseAIState::ElevatorCall && Previous<=EWarehouseAIState::ElevatorExit ? Previous : EWarehouseAIState::ElevatorCall;
+  }
+  else if (!Vehicle.ActiveJob.JobId.IsEmpty())
+  {
+   if (!Vehicle.bSupportingPallet) Vehicle.TargetPallet=Vehicle.ActiveJob.Pallet;
+   if (Vehicle.bPalletReleased)
+    Resume=Vehicle.AIState==EWarehouseAIState::WithdrawFork ||
+     (Vehicle.AIState==EWarehouseAIState::Paused && Vehicle.ResumeAI==EWarehouseAIState::WithdrawFork) ?
+     EWarehouseAIState::WithdrawFork : EWarehouseAIState::VerifyUnload;
+   else if (Vehicle.bSupportingPallet)
+    Resume=Vehicle.AIState==EWarehouseAIState::DepartPickup ? EWarehouseAIState::DepartPickup : EWarehouseAIState::PlanDelivery;
+   else Resume=EWarehouseAIState::PlanPickup;
+  }
+  else if (Vehicle.bChargePending || (Vehicle.AIState>=EWarehouseAIState::PlanCharge && Vehicle.AIState<=EWarehouseAIState::LeaveCharger))
+   Resume=EWarehouseAIState::PlanCharge;
+  Vehicle.ResumeAI=Resume;
+  if (Vehicle.AIState==EWarehouseAIState::Fault || Vehicle.AIState==EWarehouseAIState::Paused || Vehicle.AIState==EWarehouseAIState::Off)
+  { Vehicle.bPowered=false;Vehicle.RefreshDisplay();return; }
+  if (Vehicle.AIState==EWarehouseAIState::SelfCheck)
+  { Vehicle.bResumeAfterCheck=true;return; }
+  Vehicle.TransitionAI(Resume,TEXT("저장한 운반 작업 재개"));
+ }
+
+ static void ResumeServices(AActor* Actor)
+ {
+  if (auto* Truck=Cast<AWarehouseLogisticsTruck>(Actor))
+  {
+   Truck->ManifestPallets.Reset();
+   for (auto& Unit:Truck->Units) if (auto* Pallet=Unit.Pallet.Get())
+   {
+    Truck->ManifestPallets.Add(Pallet);
+    for (UPhysicsConstraintComponent* Joint:Pallet->WrapJoints)
+     Unit.Joints.Add({Joint,Joint->ConstraintInstance.GetRefFrame(EConstraintFrame::Frame1),Joint->ConstraintInstance.GetRefFrame(EConstraintFrame::Frame2)});
+   }
+   Truck->LastPose=Truck->GetActorTransform();
+   Truck->UpdateDriverPresentation();
+   if (Truck->DriverMesh && Truck->State==EWarehouseTruckState::Departed) Truck->DriverMesh->SetHiddenInGame(true);
+  }
+  if (auto* Lift=Cast<AWarehouseElevator>(Actor))
+  {
+   Lift->SetDeckLock(Lift->State!=EWarehouseElevatorState::Calling && Lift->State!=EWarehouseElevatorState::Travelling);
+   Lift->UpdateHumanIndicators();
+  }
+  if (auto* Lift=Cast<AWarehousePalletLift>(Actor))
+  {
+   Lift->SetDeckLock(Lift->State!=EWarehousePalletLiftState::Moving);
+   Lift->ShowStatus(Lift->Status);
+  }
+  if (auto* Conveyor=Cast<AWarehouseConveyor>(Actor);Conveyor && Conveyor->RotaryCarrier)
+  {
+   auto* Carrier=Conveyor->RotaryCarrier.Get();
+   const FVector Pivot=Carrier->GetComponentLocation();
+   const float Angle=FMath::FindDeltaAngleDegrees(Carrier->GetComponentRotation().Yaw,
+    Conveyor->GetActorRotation().Yaw+Conveyor->CarrierYawDegrees);
+   const FQuat Rotation(Conveyor->GetActorUpVector(),FMath::DegreesToRadians(Angle));
+   Carrier->SetWorldRotation(Rotation*Carrier->GetComponentQuat(),false,nullptr,ETeleportType::TeleportPhysics);
+   for (UStaticMeshComponent* Roller:Conveyor->Rollers) if (Roller && Roller->IsSimulatingPhysics())
+    Roller->SetWorldLocationAndRotation(Pivot+Rotation.RotateVector(Roller->GetComponentLocation()-Pivot),
+     Rotation*Roller->GetComponentQuat(),false,nullptr,ETeleportType::TeleportPhysics);
+  }
+  if (auto* Director=Cast<AWarehouseFocusDirector>(Actor))
+   if (auto* Settings=UWarehouseOperationsSettings::Find(Director)) Settings->SetManualOperations(Director->IsManualOperations(),false);
+ }
+};
 
 FString WarehouseExperimentStorage::StableActorId(const AActor* Actor)
 {
@@ -330,14 +451,19 @@ AActor* WarehouseExperimentStorage::ResolveActorId(UWorld* World,const FString& 
 FString WarehouseExperimentStorage::MapIdentity(const UWorld* World)
 { return World ? UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) : FString(); }
 FString WarehouseExperimentStorage::LayoutDirectory() { return FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("WarehouseExperiments/Layouts")); }
-bool WarehouseExperimentStorage::CanCapture(UWorld* World,FString& Error)
+static bool CanCaptureWorld(UWorld* World,FString& Error)
 {
- if (AWarehousePlayStage::Find(World)) return Fail(Error,TEXT("배치 저장·실험은 관리자 모드에서 사용하세요."));
+ if (AWarehousePlayStage::Find(World)) return Fail(Error,TEXT("창고 진행 저장은 관리자 모드에서 사용하세요."));
  Error.Reset();if (!World || !World->IsGameWorld() || !UGameplayStatics::IsGamePaused(World)) return Fail(Error,TEXT("배치 편집으로 시뮬레이션을 일시정지한 뒤 저장하세요."));
  for (TActorIterator<AWarehouseLayoutEditor> It(World);It;++It) if (It->bDragging || It->bMarqueeSelecting) return Fail(Error,TEXT("진행 중인 드래그·선택을 끝내세요."));
  if (auto* PC=Cast<Amsc_vrPlayerController>(World->GetFirstPlayerController()))
   if (const auto* BuildingEdit=PC->GetConstructionEditor();BuildingEdit && BuildingEdit->bDragging) return Fail(Error,TEXT("진행 중인 건물 크기·계단 편집을 끝내세요."));
  for (TActorIterator<Amsc_vrCharacter> It(World);It;++It) if (It->GetHeldCargo()) return Fail(Error,TEXT("플레이어가 들고 있는 물체를 내려놓고 저장하세요."));
+ return true;
+}
+bool WarehouseExperimentStorage::CanCapture(UWorld* World,FString& Error)
+{
+ if (!CanCaptureWorld(World,Error)) return false;
  for (TActorIterator<AWarehouseForklift> It(World);It;++It)
   if (!It->IsIdleForLayout() || (It->AIState!=EWarehouseAIState::Off && It->AIState!=EWarehouseAIState::Ready) || It->GetForkHeightCm()>20 || FMath::Abs(It->CurrentSpeedCm)>1)
    return Fail(Error,TEXT("모든 지게차를 작업·원격 조작 없이 정지하고 포크를 내린 초기 상태로 두세요: ")+It->VehicleName);
@@ -353,11 +479,12 @@ bool WarehouseExperimentStorage::CanCapture(UWorld* World,FString& Error)
    return Fail(Error,TEXT("모든 트럭이 첫 방문의 도크 작업 시작 전 대기 상태여야 합니다."));
  return true;
 }
-bool WarehouseExperimentStorage::Capture(UWorld* World,const FString& Name,TSharedPtr<FJsonObject>& Snapshot,FString& Error)
+static bool CaptureSnapshot(UWorld* World,const FString& Name,TSharedPtr<FJsonObject>& Snapshot,FString& Error,bool Session)
 {
- if (!CanCapture(World,Error)) return false;
+ using namespace WarehouseExperimentStorage;
+ if (Session ? !CanCaptureWorld(World,Error) : !CanCapture(World,Error)) return false;
  if (Name.TrimStartAndEnd().IsEmpty() || Name.Len()>80) return Fail(Error,TEXT("배치 이름을 1~80자로 입력하세요."));
- FActors Actors;for (TActorIterator<AActor> It(World);It;++It) if (IsDataActor(*It))
+ FActors Actors;for (TActorIterator<AActor> It(World);It;++It) if (IsDataActor(*It,Session))
  { const FString Id=StableActorId(*It);if (Actors.Contains(Id)) return Fail(Error,TEXT("중복 배치 ID: ")+Id);Actors.Add(Id,*It); }
  TArray<FString> Keys;Actors.GetKeys(Keys);Keys.Sort();TArray<FValue> Rows;int32 CargoCount=0,HeldCount=0;
  for (const FString& Id:Keys)
@@ -366,8 +493,43 @@ bool WarehouseExperimentStorage::Capture(UWorld* World,const FString& Name,TShar
   Row->SetStringField(TEXT("label"),Actor->GetActorNameOrLabel());Row->SetStringField(TEXT("class"),Actor->GetClass()->GetPathName());Row->SetObjectField(TEXT("pose"),PoseJson(Actor->GetActorTransform()));
   Row->SetBoolField(TEXT("hidden"),Actor->IsHidden());Row->SetBoolField(TEXT("collision"),Actor->GetActorEnableCollision());
   Row->SetObjectField(TEXT("properties"),EncodeProperties(Actor,Actors,Error));if (!Error.IsEmpty()) return false;
+  if (Session)
+  {
+   Row->SetBoolField(TEXT("ticking"),Actor->IsActorTickEnabled());
+   Row->SetObjectField(TEXT("progress"),EncodeProperties(Actor,Actors,Error,true));
+   if (!Error.IsEmpty()) return false;
+   if (Actor->IsA<AWarehouseForklift>())
+   {
+    TInlineComponentArray<UPhysicsConstraintComponent*> Joints(Actor);
+    TArray<FValue> Broken;
+    for (auto* Joint:Joints) if (Joint->IsBroken()) Broken.Add(String(Joint->GetName()));
+    Row->SetArrayField(TEXT("brokenJoints"),Broken);
+   }
+  }
   TArray<USceneComponent*> Parts;Actor->GetComponents(Parts);Parts.Sort([](const auto& A,const auto& B) { return A.GetName()<B.GetName(); });TArray<FValue> PartRows;
-  for (auto* Part:Parts) if (SavePart(Part)) PartRows.Add(Object(PartJson(Part,Actors,Error)));Row->SetArrayField(TEXT("parts"),PartRows);
+  for (auto* Part:Parts) if (SavePart(Part))
+  {
+   auto PartRow=PartJson(Part,Actors,Error);
+   if (Session)
+   {
+    // Rig guides must be built at their installed rest pose before restoring
+    // the moving bodies. Constructing them from a steered axle moves its pivot.
+    if (auto* Vehicle=Cast<AWarehouseForklift>(Actor))
+     PartRow->SetObjectField(TEXT("pose"),PoseJson(FWarehouseSessionState::RigPartPose(*Vehicle,Part)));
+    if (auto* Body=Cast<UPrimitiveComponent>(Part);Body && !Body->BodyInstance.WeldParent &&
+        (Body->IsSimulatingPhysics() || Actor->IsA<AWarehouseCargo>() || Actor->IsA<AWarehousePallet>()))
+    {
+     PartRow->SetObjectField(TEXT("livePose"),PoseJson(Body->GetComponentTransform()));
+     if (Body->IsSimulatingPhysics())
+     {
+      PartRow->SetStringField(TEXT("velocity"),Body->GetPhysicsLinearVelocity().ToString());
+      PartRow->SetStringField(TEXT("angularVelocity"),Body->GetPhysicsAngularVelocityInRadians().ToString());
+     }
+    }
+   }
+   PartRows.Add(Object(PartRow));
+  }
+  Row->SetArrayField(TEXT("parts"),PartRows);
   if (auto* Pallet=Cast<AWarehousePallet>(Actor))
   {
    Row->SetNumberField(TEXT("receipt"),int32(Pallet->ReceiptState));TArray<FValue> Wrapped,Supported;
@@ -396,8 +558,76 @@ bool WarehouseExperimentStorage::Capture(UWorld* World,const FString& Name,TShar
  }
  for (AActor* A:FloorReplacements) { auto Row=MakeShared<FJsonObject>();Row->SetStringField(TEXT("actor"),StableActorId(A));ReplacementRows.Add(Object(Row)); }
  Snapshot->SetArrayField(TEXT("floorSources"),SourceRows);Snapshot->SetArrayField(TEXT("floorReplacements"),ReplacementRows);
+ if (Session)
+ {
+  auto* PC=World->GetFirstPlayerController();
+  auto* Player=PC ? Cast<Amsc_vrCharacter>(PC->GetPawn()) : nullptr;
+  if (!Player) return Fail(Error,TEXT("플레이어 위치를 저장할 수 없습니다."));
+  auto Progress=MakeShared<FJsonObject>();
+  Progress->SetNumberField(TEXT("version"),1);
+  Progress->SetNumberField(TEXT("time"),World->GetTimeSeconds());
+  const auto* Clock=AWarehouseSimulationClock::Find(Player);
+  Progress->SetNumberField(TEXT("speed"),Clock ? Clock->RequestedSpeed : 1);
+  Progress->SetObjectField(TEXT("player"),PoseJson(Player->GetActorTransform()));
+  Progress->SetStringField(TEXT("view"),PC->GetControlRotation().ToString());
+  Progress->SetBoolField(TEXT("crouched"),Player->bIsCrouched);
+  Snapshot->SetObjectField(TEXT("session"),Progress);
+ }
  Snapshot->SetStringField(TEXT("cargoFingerprint"),CargoFingerprint(Snapshot));Snapshot->SetStringField(TEXT("hash"),SnapshotHash(Snapshot));
  return Validate(World,Snapshot,Error);
+}
+bool WarehouseExperimentStorage::Capture(UWorld* World,const FString& Name,TSharedPtr<FJsonObject>& Snapshot,FString& Error)
+{
+ return CaptureSnapshot(World,Name,Snapshot,Error,false);
+}
+bool WarehouseExperimentStorage::IsSession(const TSharedPtr<FJsonObject>& Snapshot)
+{
+ return Snapshot.IsValid() && Snapshot->HasField(TEXT("session"));
+}
+bool WarehouseExperimentStorage::HasSession()
+{
+ return FPaths::FileExists(SessionPath(0)) || FPaths::FileExists(SessionPath(1));
+}
+
+namespace
+{
+ int32 LatestSessionSlot()
+ {
+  auto& Files=IFileManager::Get();
+  return Files.GetTimeStamp(*SessionPath(1))>Files.GetTimeStamp(*SessionPath(0)) ? 1 : 0;
+ }
+ bool ReadSessionSlot(int32 Slot,FObject& Snapshot,FString& Error)
+ {
+  const FString Path=SessionPath(Slot);
+  const auto Size=IFileManager::Get().FileSize(*Path);
+  FString Json;
+  return Size>0 && Size<=64*1024*1024 && FFileHelper::LoadFileToString(Json,*Path) &&
+   FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Snapshot) && WarehouseExperimentStorage::IsSession(Snapshot) &&
+   WarehouseExperimentStorage::Validate(nullptr,Snapshot,Error);
+ }
+}
+
+bool WarehouseExperimentStorage::ReadSession(TSharedPtr<FJsonObject>& Snapshot,FString& Error)
+{
+ const int32 Newest=LatestSessionSlot();
+ if (ReadSessionSlot(Newest,Snapshot,Error) || ReadSessionSlot(1-Newest,Snapshot,Error)) return true;
+ Snapshot.Reset();return Fail(Error,TEXT("불러올 수 있는 진행 저장을 찾지 못했습니다."));
+}
+bool WarehouseExperimentStorage::SaveSession(UWorld* World,FString& Error)
+{
+ FObject Snapshot;
+ if (!CaptureSnapshot(World,TEXT("창고 진행 상황"),Snapshot,Error,true)) return false;
+ // Keep the most recent readable checkpoint until the replacement is durable.
+ const int32 Newest=LatestSessionSlot();
+ FObject Previous;FString ReadError;
+ const int32 Slot=ReadSessionSlot(Newest,Previous,ReadError) ? 1-Newest : Newest;
+ const FString Path=SessionPath(Slot),Temporary=Path+TEXT(".tmp");
+ auto& Files=IFileManager::Get();
+ if (!Files.MakeDirectory(*FPaths::GetPath(Path),true) ||
+     !FFileHelper::SaveStringToFile(Canonical(Object(Snapshot)),*Temporary,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ||
+     !Files.Move(*Path,*Temporary,true,true))
+  return Fail(Error,TEXT("진행 파일을 저장하지 못했습니다. 기존 저장을 유지하고 창고에 머뭅니다."));
+ return true;
 }
 FString WarehouseExperimentStorage::CargoFingerprint(const TSharedPtr<FJsonObject>& Snapshot)
 {
@@ -428,6 +658,17 @@ bool WarehouseExperimentStorage::Validate(UWorld* World,const TSharedPtr<FJsonOb
  if (!Snapshot->TryGetNumberField(TEXT("schema"),Version) || Version!=Schema || !Snapshot->TryGetStringField(TEXT("id"),Id) || !SafeId(Id) ||
      !Snapshot->TryGetStringField(TEXT("map"),Map) || (World && Map!=MapIdentity(World)) || !Snapshot->TryGetStringField(TEXT("hash"),Hash) || Hash!=SnapshotHash(Snapshot) ||
      !Snapshot->TryGetArrayField(TEXT("actors"),Rows) || Rows->Num()>20000) return Fail(Error,TEXT("배치 버전·지도·무결성 검사가 실패했습니다. 원본 맵은 변경하지 않았습니다."));
+ if (IsSession(Snapshot))
+ {
+  const TSharedPtr<FJsonObject>* Progress=nullptr;const TSharedPtr<FJsonObject>* Player=nullptr;
+  FTransform Pose;FRotator View;FString ViewText;double Time=0,Speed=0;
+  if (!Snapshot->TryGetObjectField(TEXT("session"),Progress) || (*Progress)->GetNumberField(TEXT("version"))!=1 ||
+      !(*Progress)->TryGetNumberField(TEXT("time"),Time) || !FMath::IsFinite(Time) || Time<0 ||
+      !(*Progress)->TryGetNumberField(TEXT("speed"),Speed) || (Speed!=1 && Speed!=2 && Speed!=4) ||
+      !(*Progress)->TryGetObjectField(TEXT("player"),Player) || !PoseFrom(*Player,Pose) ||
+      !(*Progress)->TryGetStringField(TEXT("view"),ViewText) || !View.InitFromString(ViewText) || View.ContainsNaN())
+   return Fail(Error,TEXT("진행 저장의 플레이어 또는 시뮬레이션 정보가 올바르지 않습니다."));
+ }
  TSet<FString> Ids,CargoIds;
  for (const auto& Value:*Rows)
  {
@@ -477,7 +718,8 @@ bool WarehouseExperimentStorage::ApplyBeforeBeginPlay(UWorld* World,const TShare
 {
  if (!World || World->HasBegunPlay()) return Fail(Error,TEXT("배치는 새 레벨의 BeginPlay 이전에만 불러올 수 있습니다."));
  if (!Validate(World,Snapshot,Error)) return false;
- FActors Actors;for (TActorIterator<AActor> It(World);It;++It) if (IsDataActor(*It)) Actors.Add(StableActorId(*It),*It);
+ const bool Session=IsSession(Snapshot);
+ FActors Actors;for (TActorIterator<AActor> It(World);It;++It) if (IsDataActor(*It,Session)) Actors.Add(StableActorId(*It),*It);
  TSet<FString> Wanted;const auto& Rows=Snapshot->GetArrayField(TEXT("actors"));TArray<AActor*> Spawned;
  for (const auto& V:Rows)
  {
@@ -564,23 +806,111 @@ bool WarehouseExperimentStorage::ApplyBeforeBeginPlay(UWorld* World,const TShare
  if (Snapshot->TryGetArrayField(TEXT("floorReplacements"),ReplacementRows)) for (const auto& V:*ReplacementRows) FloorReplacements.Add(Actors.FindRef(V->AsObject()->GetStringField(TEXT("actor"))));
  AActor* Context=Rows.IsEmpty() ? nullptr : Actors.FindRef(Rows[0]->AsObject()->GetStringField(TEXT("id")));
  if (Context && !WarehouseElevatorLayout::RestoreExperimentState(Context,FloorSources,FloorReplacements)) return Fail(Error,TEXT("승강기 층별 바닥 기록을 복원할 수 없습니다."));
+ if (Session)
+ {
+  // Some actor ticks are registered by BeginPlay, after this callback. Block
+  // both registration defaults and already registered ticks until live state is installed.
+  for (const auto& Id:Wanted)
+  {
+   AActor* Actor=Actors.FindRef(Id);
+   Actor->PrimaryActorTick.bStartWithTickEnabled=false;
+   Actor->SetActorTickEnabled(false);
+  }
+  World->TimeSeconds=Snapshot->GetObjectField(TEXT("session"))->GetNumberField(TEXT("time"));
+ }
  return true;
 }
 bool WarehouseExperimentStorage::FinalizeAfterBeginPlay(UWorld* World,const TSharedPtr<FJsonObject>& Snapshot,FString& Error)
 {
  if (!World || !World->HasBegunPlay() || !Snapshot) return Fail(Error,TEXT("복원된 레벨 초기화를 기다리세요."));
+ const bool Session=IsSession(Snapshot);
+ FActors Actors;
+ for (TActorIterator<AActor> It(World);It;++It) if (IsDataActor(*It,Session)) Actors.Add(StableActorId(*It),*It);
+ if (Session) for (const auto& V:Snapshot->GetArrayField(TEXT("actors")))
+ {
+  const auto Row=V->AsObject();
+  AActor* Actor=Actors.FindRef(Row->GetStringField(TEXT("id")));
+  if (!Actor || !DecodeProperties(Actor,Row->GetObjectField(TEXT("progress")),Actors,Error,true))
+   return Error.IsEmpty() ? Fail(Error,TEXT("모의 운영 데이터를 복원하지 못했습니다.")) : false;
+  for (const auto& Value:Row->GetArrayField(TEXT("parts")))
+  {
+   const auto Part=Value->AsObject();const FObject* Live=nullptr;
+   if (!Part->TryGetObjectField(TEXT("livePose"),Live)) continue;
+   const auto PartName=FName(*Part->GetStringField(TEXT("name")));
+   auto* Body=FindObjectFast<UPrimitiveComponent>(Actor,PartName);
+   FTransform Pose;
+   if (!Body || !PoseFrom(*Live,Pose)) return Fail(Error,TEXT("저장한 강체 위치를 복원할 수 없습니다: ")+Actor->GetName());
+   if (Body->BodyInstance.WeldParent) continue;
+   Body->SetWorldTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
+   if (Body->IsSimulatingPhysics())
+   {
+    FString LinearText,AngularText;FVector Linear,Angular;
+    if (Part->TryGetStringField(TEXT("velocity"),LinearText) && Part->TryGetStringField(TEXT("angularVelocity"),AngularText) &&
+        Linear.InitFromString(LinearText) && Angular.InitFromString(AngularText) && !Linear.ContainsNaN() && !Angular.ContainsNaN())
+    { Body->SetPhysicsLinearVelocity(Linear);Body->SetPhysicsAngularVelocityInRadians(Angular); }
+   }
+  }
+  const TArray<FValue>* Broken=nullptr;
+  if (Actor->IsA<AWarehouseForklift>() && Row->TryGetArrayField(TEXT("brokenJoints"),Broken))
+   for (const auto& J:*Broken)
+    if (auto* Joint=FindObjectFast<UPhysicsConstraintComponent>(Actor,FName(*J->AsString()))) Joint->BreakConstraint();
+ }
  for (const auto& V:Snapshot->GetArrayField(TEXT("actors")))
  {
   const auto Row=V->AsObject();double Receipt=0;if (!Row->TryGetNumberField(TEXT("receipt"),Receipt)) continue;
-  auto* Pallet=Cast<AWarehousePallet>(ResolveActorId(World,Row->GetStringField(TEXT("id"))));if (!Pallet) return Fail(Error,TEXT("복원 팔레트가 없습니다."));
+  auto* Pallet=Cast<AWarehousePallet>(Actors.FindRef(Row->GetStringField(TEXT("id"))));if (!Pallet) return Fail(Error,TEXT("복원 팔레트가 없습니다."));
   if (int32(Receipt)==int32(EWarehouseReceiptState::Confirmed))
-  { TArray<AActor*> Loads;for (const auto& Id:Row->GetArrayField(TEXT("wrapped"))) { AActor* Cargo=ResolveActorId(World,Id->AsString());if (!Cargo) return Fail(Error,TEXT("랩 안의 화물 참조가 끊어졌습니다."));Loads.Add(Cargo); }if (!Pallet->ConfirmInbound(Loads)) return Fail(Error,TEXT("팔레트 랩 초기화 실패: ")+Pallet->GetName()); }
+  {
+   TArray<AActor*> Loads;
+   for (const auto& Id:Row->GetArrayField(TEXT("wrapped")))
+   { AActor* Cargo=Actors.FindRef(Id->AsString());if (!Cargo) return Fail(Error,TEXT("랩 안의 화물 참조가 끊어졌습니다."));Loads.Add(Cargo); }
+   if (!(Session ? FWarehouseSessionState::RestoreWrap(*Pallet,Loads) : Pallet->ConfirmInbound(Loads)))
+    return Fail(Error,TEXT("팔레트 랩 초기화 실패: ")+Pallet->GetName());
+  }
   else if (int32(Receipt)==int32(EWarehouseReceiptState::WrapTorn)) Pallet->ReceiptState=EWarehouseReceiptState::WrapTorn;
   Pallet->ReceivingState=ReceivingOnRestore(Row,Pallet->ReceiptState);
   Row->TryGetStringField(TEXT("receivingStatus"),Pallet->ReceivingStatus);
   if (Pallet->ReceivingState==EWarehouseReceivingState::Queued) Pallet->ReceivingStatus=TEXT("입고 NPC 검수 순서 대기");
   else if (Pallet->ReceivingState==EWarehouseReceivingState::Quarantined && Pallet->ReceivingStatus.IsEmpty())
    Pallet->ReceivingStatus=TEXT("품질 확인 후 재검수 요청 필요");
+ }
+ if (Session)
+ {
+  for (const auto& V:Snapshot->GetArrayField(TEXT("actors")))
+  {
+   const auto Row=V->AsObject();AActor* Actor=Actors.FindRef(Row->GetStringField(TEXT("id")));
+   // A loaded or archived truck unit uses kinematic stock until the normal unload routine releases it.
+   if (Actor->IsA<AWarehousePallet>() || Actor->IsA<AWarehouseCargo>())
+    for (const auto& Value:Row->GetArrayField(TEXT("parts")))
+    {
+     const auto Part=Value->AsObject();bool Simulated=false;
+     if (!Part->TryGetBoolField(TEXT("simulate"),Simulated) || Simulated) continue;
+     if (auto* Body=FindObjectFast<UPrimitiveComponent>(Actor,FName(*Part->GetStringField(TEXT("name"))));Body && Body->IsSimulatingPhysics())
+     { Body->SetSimulatePhysics(false);Body->SetEnableGravity(Part->GetBoolField(TEXT("gravity"))); }
+    }
+   FWarehouseSessionState::ResumeServices(Actor);
+  }
+  for (TActorIterator<AWarehouseForklift> It(World);It;++It) FWarehouseSessionState::ResumeVehicle(**It);
+  const auto Progress=Snapshot->GetObjectField(TEXT("session"));
+  auto* PC=World->GetFirstPlayerController();auto* Player=PC ? Cast<Amsc_vrCharacter>(PC->GetPawn()) : nullptr;
+  FTransform Pose;FRotator View;
+  if (!Player || !PoseFrom(Progress->GetObjectField(TEXT("player")),Pose) || !View.InitFromString(Progress->GetStringField(TEXT("view"))))
+   return Fail(Error,TEXT("플레이어 위치를 복원할 수 없습니다."));
+  Player->SetActorTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
+  if (Progress->GetBoolField(TEXT("crouched")))
+  {
+   Player->Crouch();Player->GetCharacterMovement()->Crouch(false);
+   Player->SetActorTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
+  }
+  PC->SetControlRotation(View);
+  if (auto* Clock=AWarehouseSimulationClock::Find(Player)) Clock->SetSpeed(Progress->GetIntegerField(TEXT("speed")));
+  for (const auto& V:Snapshot->GetArrayField(TEXT("actors")))
+  {
+   const auto Row=V->AsObject();AActor* Actor=Actors.FindRef(Row->GetStringField(TEXT("id")));
+   bool Ticking=Actor->PrimaryActorTick.bCanEverTick;
+   Row->TryGetBoolField(TEXT("ticking"),Ticking);
+   Actor->SetActorTickEnabled(Ticking);
+  }
  }
  for (TActorIterator<AWarehouseLayoutEditor> It(World);It;++It) It->CaptureInitialCargoPositions();
  UWarehouseChargerWiring::RefreshConnections(World);

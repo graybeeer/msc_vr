@@ -54,7 +54,7 @@ public:
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Console") FVector OutboundHalfSize=FVector(350,310,80);
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Console") TArray<FTransform> OutboundDestinations;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Console") TArray<FWarehouseInventoryItem> Inventory;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Console") TArray<FWarehouseComputerTask> Tasks;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Console") TArray<FWarehouseComputerTask> Tasks;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Console") TArray<TObjectPtr<AWarehouseForklift>> Fleet;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Console") FString LastMessage;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Console") FString LastWorkAlert;
@@ -75,7 +75,7 @@ public:
  UFUNCTION(BlueprintCallable,Category="Console") bool DeleteHeldCargo(FName Id);
  UFUNCTION(BlueprintPure,Category="Console") bool CanUse() const;
 private:
- int32 NextJob=1;
+ UPROPERTY(SaveGame) int32 NextJob=1;
  void RememberJob(AWarehouseForklift* Vehicle,const FWarehouseWorkOrder& Job,bool SubmissionTimeKnown);
  UFUNCTION() void ReceiveJobReport(const FWarehouseJobReport& Report);
  FString Locate(AActor* Object) const;

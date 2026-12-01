@@ -45,6 +45,7 @@ public:
  virtual UWorld* GetTickableGameObjectWorld() const override { return GetWorld(); }
 
  UPROPERTY(BlueprintReadOnly) FString LastMessage;
+ UPROPERTY(BlueprintReadOnly) FString SessionMessage;
  UPROPERTY(BlueprintReadOnly) FString LastSavedLayoutId;
  UPROPERTY(BlueprintReadOnly) TArray<FWarehouseExperimentOrder> Orders;
  UPROPERTY(BlueprintReadOnly) bool bBatchRunning=false;
@@ -62,6 +63,9 @@ public:
  const TArray<FWarehouseExperimentResult>& GetResults() const { return Results; }
  FWarehouseExperimentSummary GetLiveSummary() const;
  UFUNCTION(BlueprintCallable) bool SaveLayout(const FString& Name);
+ UFUNCTION(BlueprintPure) bool HasSavedSession() const;
+ UFUNCTION(BlueprintCallable) bool SaveSessionAndExit();
+ UFUNCTION(BlueprintCallable) bool ContinueSession();
  UFUNCTION(BlueprintCallable) bool ReplaceLayout(const FString& Id,const FString& Name);
  UFUNCTION(BlueprintCallable) bool RemoveLayout(const FString& Id);
  UFUNCTION(BlueprintCallable) bool LoadLayout(const FString& Id);

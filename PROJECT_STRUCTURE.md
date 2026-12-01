@@ -8,7 +8,7 @@ Unreal Engine 5.8 기반 PC용 무인 지게차 교육 시뮬레이션이다. �
 
 ## 실행 구조 한눈에 보기
 
-메인 메뉴는 `Content/Warehouse/Play/Maps/MainMenu`다. 기존 3층 창고는 지게차 명령·직접 조작·재배치에 집중하는 자동 운영이 기본이며, 설정의 **모든 작업 수동으로 처리**로 기존 전체 관제를 연다. 플레이 모드는 별도의 고정 단층 맵 3개와 예산·해금을 사용한다. 모드 경계·비용 가정·장식·모델 아이콘은 [PLAY_MODE.md](PLAY_MODE.md)에서 관리한다.
+메인 메뉴는 `Content/Warehouse/Play/Maps/MainMenu`다. 기존 3층 창고는 지게차 명령·직접 조작·재배치에 집중하는 자동 운영이 기본이며, 설정의 **모든 작업 수동으로 처리**로 기존 전체 관제를 연다. **이어하기**는 저장된 진행을 불러온다. 별도의 플레이 모드 스테이지는 개발 검사에서 사용한다. 시작 화면과 모드 경계는 [PLAY_MODE.md](PLAY_MODE.md)에서 관리한다.
 
 시작 화면과 모드 선택 UI는 `WarehousePlayMode.cpp`가 구성한다. 시작 화면용 생성 이미지는 `Art/UI/MainMenu`, 게임 텍스처는 `Content/Warehouse/UI/MainMenu`에 있다.
 
@@ -23,6 +23,7 @@ Unreal Engine 5.8 기반 PC용 무인 지게차 교육 시뮬레이션이다. �
 | 접촉·설비 | `WarehousePhysics`, `WarehouseDamageSystem`, `WarehouseForkliftPhysics`, `WarehouseElevator`, `WarehousePalletLift`, `WarehouseConveyor` | Chaos 구동·받침·손상, 범용/화물용 승강기와 컨베이어 인계 |
 | 공간 편집·시간 | `WarehouseLayoutEditor`, `WarehouseLayoutSnap`, `WarehouseBuildingLayout`, `WarehouseConstructionEditor`, `WarehouseSimulationClock` | 세션 내 재배치·건물 편집, 지도 갱신, 1/2/4배 시계 |
 | 배치 보관·반복 실험·성과 | `WarehouseExperimentStorage`, `WarehouseExperimentSubsystem`, `WarehouseExperimentMetrics`, `WarehouseExperimentUI` | 초기 배치 JSON 복원, 공통 주문·새 레벨 반복, 완료·대기 시간과 CSV/JSON 비교 |
+| 게임 진행 저장·이어하기 | `WarehouseExperimentSubsystem::SaveSessionAndExit`/`ContinueSession`, `WarehouseExperimentStorage::SaveSession`, `WarehousePlayMode` | 진행용 JSON 및 운영 상태 복원, `Scripts/verify_warehouse_session_pie.py` |
 | 검증·모델·맵 | `Scripts/verify_*`, `Art/`, `Content/`, `Config/` | 회귀 검사·적용 도구, 자체 모델 원본, Unreal 에셋·맵, 실행 설정 |
 
 관제·차량·설비는 현재 같은 게임 프로세스 안에서 연결된다. `Source/msc_vr/Agv/`의 센서·위치 추정과 `AgvHybridPlanner.cpp`의 경로 검색을 기존 운용 차량에 연결하며 독립 타이어·내비게이터·안전 제어는 활성화하지 않는다. 자세한 상태 흐름과 정보 경계는 [알고리즘 도식](FLEET_ALGORITHM_COMPARISON.md)과 [자율 운반 기준](AUTONOMY.md)을 따른다.
@@ -415,6 +416,7 @@ msc_vr/
     verify_warehouse_interaction_pie.py
     verify_warehouse_loading_pie.py
     verify_warehouse_play_pie.py
+    verify_warehouse_session_pie.py
     verify_warehouse_strength.py
     verify_warehouse_strength_pie.py
     verify_warehouse_workers.py

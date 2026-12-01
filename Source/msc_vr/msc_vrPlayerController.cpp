@@ -524,6 +524,10 @@ void Amsc_vrPlayerController::BeginPlay()
 	if (IsLocalPlayerController() && GetWorld()->GetGameViewport())
 	 if (auto* Stage=AWarehousePlayStage::Find(this))
 	 {
+	  if (Stage->StageIndex>0 && !AWarehousePlayStage::IsPlayAvailable())
+	  {
+	   OpenPlayMode(0);return;
+	  }
 	  PlayWidget=MakeWarehousePlayPanel(this,Stage);
 	  GetWorld()->GetGameViewport()->AddViewportWidgetContent(PlayWidget.ToSharedRef(),Stage->StageIndex==0 ? 300 : 40);
 	  if (Stage->StageIndex==0) { UGameplayStatics::SetGamePaused(this,true);UpdateInputMode(); }
@@ -570,7 +574,7 @@ bool Amsc_vrPlayerController::OpenPlayMode(int32 StageIndex)
  if (StageIndex < -1 || StageIndex>3) return false;
  if (const auto* Experiment=GetGameInstance()->GetSubsystem<UWarehouseExperimentSubsystem>();Experiment && (Experiment->bLoading || Experiment->bBatchRunning)) return false;
  const auto* Progress=GetGameInstance()->GetSubsystem<UWarehousePlayProgress>();
- if (StageIndex>0 && (!Progress || StageIndex>Progress->UnlockedStage)) return false;
+ if (StageIndex>0 && (!AWarehousePlayStage::IsPlayAvailable() || !Progress || StageIndex>Progress->UnlockedStage)) return false;
  const FString Map=StageIndex==-1 ? TEXT("/Game/FirstPerson/Lvl_FirstPerson") : AWarehousePlayStage::StageMap(StageIndex);
  if (!FPackageName::DoesPackageExist(Map)) return false;
  if (LayoutEditor && LayoutEditor->bDragging) LayoutEditor->EndDrag(false);
@@ -755,7 +759,17 @@ void Amsc_vrPlayerController::OpenWarehouseSettings()
 	Panel->AddSlot().AutoHeight().Padding(12)[SNew(SSlider).IsFocusable(false).Value((MouseSensitivity-.2f)/2.8f)
 		.OnValueChanged_Lambda([this](float V) { MouseSensitivity=.2f+V*2.8f; })];
 	Button(TEXT("설정 저장 · 메뉴 닫기"),[this]() { CloseWarehouseMenu(); });
-	Button(TEXT("메인 메뉴로 · 현재 진행 초기화"),[this]() { OpenPlayMode(0); });
+	if (!AWarehousePlayStage::IsPlay(this))
+	{
+		auto Result=SNew(STextBlock).Font(WarehouseUIStyle::Font(16)).ColorAndOpacity(WarehouseUIStyle::Accent).AutoWrapText(true);
+		Button(TEXT("진행 저장 후 나가기"),[this,Result]()
+		{
+			SaveConfig();
+			if (auto* Session=GetGameInstance()->GetSubsystem<UWarehouseExperimentSubsystem>();Session && !Session->SaveSessionAndExit())
+				Result->SetText(FText::FromString(Session->SessionMessage));
+		});
+		Panel->AddSlot().AutoHeight().Padding(8,0)[Result];
+	}
 	ShowSettingsPanel(Panel,680.f,.72f);
 }
 

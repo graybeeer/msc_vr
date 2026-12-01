@@ -7,6 +7,7 @@
 #include "WarehouseChargingStation.h"
 #include "WarehouseWaitingBay.h"
 #include "WarehouseConveyor.h"
+#include "WarehouseExperimentSubsystem.h"
 #include "WarehouseUIStyle.h"
 #include "msc_vrPlayerController.h"
 #include "Components/StaticMeshComponent.h"
@@ -15,6 +16,7 @@
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
@@ -65,6 +67,14 @@ AWarehousePlayStage* AWarehousePlayStage::Find(const UObject* Context)
 }
 bool AWarehousePlayStage::IsPlay(const UObject* Context) {const auto* S=Find(Context);return S && S->StageIndex>0;}
 bool AWarehousePlayStage::IsMenu(const UObject* Context) {const auto* S=Find(Context);return S && S->StageIndex==0;}
+bool AWarehousePlayStage::IsPlayAvailable()
+{
+#if WITH_EDITOR
+ return FParse::Param(FCommandLine::Get(),TEXT("WarehousePlayTest"));
+#else
+ return false;
+#endif
+}
 FString AWarehousePlayStage::StageMap(int32 Stage)
 {return Stage==0 ? TEXT("/Game/Warehouse/Play/Maps/MainMenu") : FString::Printf(TEXT("/Game/Warehouse/Play/Maps/Stage%02d"),Stage);}
 FString AWarehousePlayStage::StageTitle(int32 Stage)
@@ -99,7 +109,7 @@ void AWarehousePlayStage::BeginPlay()
  Status=TEXT("배치 준비 · 추가 설비는 배치 확정 시 결제됩니다. 운영 시작을 누르세요.");
 }
 bool AWarehousePlayStage::CanPurchase(EWarehouseLayoutCategory C) const
-{ return StageIndex>=RequiredStage(C) && EquipmentCost(C)>0 && BudgetWon>=EquipmentCost(C) && !bCompleted; }
+{ return IsPlayAvailable() && StageIndex>=RequiredStage(C) && EquipmentCost(C)>0 && BudgetWon>=EquipmentCost(C) && !bCompleted; }
 FString AWarehousePlayStage::PurchaseDescription(EWarehouseLayoutCategory C) const
 {
  if (RequiredStage(C)>3) return TEXT("플레이 모드에서 추가할 수 없는 요소");
@@ -121,7 +131,7 @@ bool AWarehousePlayStage::Contains(const FBox& B) const
 {return B.IsValid && B.Min.X>=-HalfSizeCm.X+30 && B.Max.X<=HalfSizeCm.X-30 && B.Min.Y>=-HalfSizeCm.Y+30 && B.Max.Y<=HalfSizeCm.Y-30 && B.Min.Z>=-5 && B.Max.Z<CeilingCm-30;}
 bool AWarehousePlayStage::StartOperation()
 {
- if (StageIndex<1 || bOperating || bCompleted || !IsValid(Inbound) || !CartonMesh || ArrivalPoints.Num()<DeliveryGoal)
+ if (!IsPlayAvailable() || StageIndex<1 || bOperating || bCompleted || !IsValid(Inbound) || !CartonMesh || ArrivalPoints.Num()<DeliveryGoal)
  {Status=TEXT("운영 시작 불가 · 입고 구역/상자 에셋/입고 위치 또는 진행 상태를 확인하세요.");return false;}
  if (Inbound->RackSlots.IsEmpty()) {Status=TEXT("운반할 보관 랙이 없습니다. 랙을 배치하세요.");return false;}
  int32 Vehicles=0;for(TActorIterator<AWarehouseForklift> It(GetWorld());It;++It) ++Vehicles;
@@ -213,11 +223,20 @@ TSharedRef<SWidget> MakeWarehousePlayPanel(Amsc_vrPlayerController* PC,AWarehous
   auto Body=SNew(SVerticalBox);
   Body->AddSlot().AutoHeight().Padding(0,0,0,15)[SNew(STextBlock).Font(WarehouseUIStyle::Font(37,true)).AutoWrapText(true)
    .ColorAndOpacity(WarehouseUIStyle::Text).Text(FText::FromString(TEXT("무인 지게차\n시뮬레이터")))];
-  Body->AddSlot().AutoHeight().Padding(0,0,0,20)[MenuButton(TEXT("창고 시뮬레이션 시작"),[Owner](){if(Owner.IsValid()) Owner->OpenPlayMode(-1);},[](){return true;},true)];
-  Body->AddSlot().AutoHeight().Padding(0,0,0,3)[SNew(STextBlock).Font(WarehouseUIStyle::Font(19,true)).ColorAndOpacity(WarehouseUIStyle::Accent)
-   .Text(FText::FromString(TEXT("플레이 모드")))];
-  for(int32 I=1;I<=3;++I)
-   Body->AddSlot().AutoHeight().Padding(0,6,0,0)[MenuButton(AWarehousePlayStage::StageTitle(I),[Owner,I](){if(Owner.IsValid()) Owner->OpenPlayMode(I);},[P,I](){return P.IsValid() && P->UnlockedStage>=I;})];
+  const TWeakObjectPtr<UWarehouseExperimentSubsystem> Session=PC->GetGameInstance()->GetSubsystem<UWarehouseExperimentSubsystem>();
+  const bool HasSave=Session.IsValid() && Session->HasSavedSession();
+  if (HasSave)
+   Body->AddSlot().AutoHeight().Padding(0,0,0,8)[MenuButton(TEXT("이어하기"),[Session](){if(Session.IsValid()) Session->ContinueSession();},[Session](){return Session.IsValid() && !Session->bLoading;},true)];
+  Body->AddSlot().AutoHeight().Padding(0,0,0,8)[MenuButton(TEXT("새 창고 시작"),[Owner](){if(Owner.IsValid()) Owner->OpenPlayMode(-1);},[](){return true;},!HasSave)];
+  if (AWarehousePlayStage::IsPlayAvailable())
+   for(int32 I=1;I<=3;++I)
+    Body->AddSlot().AutoHeight().Padding(0,6,0,0)[MenuButton(AWarehousePlayStage::StageTitle(I),[Owner,I](){if(Owner.IsValid()) Owner->OpenPlayMode(I);},[P,I](){return P.IsValid() && P->UnlockedStage>=I;})];
+  else Body->AddSlot().AutoHeight()[MenuButton(TEXT("플레이 모드 · 이용 중지"),[](){},[](){return false;})];
+  Body->AddSlot().AutoHeight().Padding(0,8,0,0)[MenuButton(TEXT("게임 종료"),[Owner]()
+  {
+   if (auto* Controller=Owner.Get()) UKismetSystemLibrary::QuitGame(Controller,Controller,EQuitPreference::Quit,false);
+  },[](){return true;})];
+  Body->AddSlot().AutoHeight().Padding(0,5,0,0)[PlayText([Session](){return Session.IsValid() ? Session->SessionMessage : FString();},14,WarehouseUIStyle::Accent)];
   return SNew(SBorder).Padding(0).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
    .BorderBackgroundColor(FLinearColor(.01f,.02f,.03f))
    [SNew(SOverlay)

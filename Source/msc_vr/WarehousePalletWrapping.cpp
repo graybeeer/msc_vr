@@ -141,6 +141,11 @@ bool AWarehousePallet::ConfirmInbound(const TArray<AActor*>& Loads,bool Refresh)
 {
  TArray<AWarehouseCargo*> Cargo;
  if (bWrapping || !GetWrappableCargo(Loads,Cargo,Refresh)) return false;
+ return ApplyWrap(Cargo);
+}
+
+bool AWarehousePallet::ApplyWrap(const TArray<AWarehouseCargo*>& Cargo)
+{
  WrappedCargo=Cargo;
  for (auto* Box:Cargo)
  {

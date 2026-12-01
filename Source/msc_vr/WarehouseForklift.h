@@ -68,10 +68,10 @@ public:
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") int32 RecoveryCount = 0;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") int32 ForkInsertionRetries = 0;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") int32 DetourCount = 0;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") bool bEmergencyBlocked = false;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") FString EmergencyReason;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") EWarehouseAIState AIState = EWarehouseAIState::Off;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") FWarehouseWorkOrder ActiveJob;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") bool bEmergencyBlocked = false;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Transient, Category="Recovery") FString EmergencyReason;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") EWarehouseAIState AIState = EWarehouseAIState::Off;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") FWarehouseWorkOrder ActiveJob;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") TArray<FWarehouseRoutePoint> PlannedRoute;
  /** Planning padding only; native collision shapes and scanner protection are never reduced. */
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") float RouteClearanceCm=25.f;
@@ -87,17 +87,17 @@ public:
  bool AgvEstimateInUse() const;
  // Read-only presentation of the remaining plan; does not plan, sense or command motion.
  UFUNCTION(BlueprintPure, Category="Warehouse|Display") TArray<FVector> GetDisplayRoute() const;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") TArray<FWarehouseJobReport> JobReports;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") TArray<FString> CompletedJobIds;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") TArray<FWarehouseJobReport> JobReports;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Autonomy") TArray<FString> CompletedJobIds;
  UPROPERTY(BlueprintAssignable, Category="Autonomy") FWarehouseReportEvent OnJobReport;
  UFUNCTION(BlueprintCallable, Category="Autonomy") bool SubmitJob(const FWarehouseWorkOrder& Job);
  void UpdateOperatorPickupPose(const AWarehousePallet* Pallet,const FTransform& Pose);
  // Cancel work rather than pausing it. A boarded elevator transfer finishes its safe exit first.
  UFUNCTION(BlueprintCallable, Category="Autonomy") bool StopCurrentWork();
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bWorkStopRequested=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bWorkStopNeedsRecovery=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bClearingForksForWork=false;
- UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") FString WorkStopStatus;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bWorkStopRequested=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bWorkStopNeedsRecovery=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") bool bClearingForksForWork=false;
+ UPROPERTY(SaveGame, VisibleAnywhere,BlueprintReadOnly,Transient,Category="Autonomy") FString WorkStopStatus;
  UFUNCTION(BlueprintPure,Category="Autonomy") bool IsWorkDeferred(AWarehousePallet* Pallet) const;
  // Floor handoff uses a reserved 120cm square, not a centre-only tolerance.
  static constexpr float FloorSlotHalfExtentCm = 60.f;
@@ -118,8 +118,8 @@ public:
  // Explicit player recovery, never part of automatic navigation or remote safety.
  UFUNCTION(BlueprintCallable, Category="Strength") bool RepairAndReset();
  UFUNCTION(BlueprintPure, Category="Training") FText GetInteractionText() const;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Strength") FTransform InitialPlacement;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Strength") bool bMechanicalFailure = false;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Transient, Category="Strength") FTransform InitialPlacement;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Strength") bool bMechanicalFailure = false;
  virtual void Tick(float DeltaSeconds) override;
  virtual void EndPlay(const EEndPlayReason::Type Reason) override;
  UFUNCTION(BlueprintCallable, Category="Training") void TogglePower();
@@ -137,8 +137,8 @@ public:
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Battery|Docking",meta=(ClampMin=".1",ClampMax="10")) float ChargingCaptureHeadingDegrees=3.f;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Battery|Docking",meta=(ClampMin="5",ClampMax="30")) float ChargingDockLateralLimitCm=15;
  UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Battery|Docking",meta=(ClampMin="10",ClampMax="150")) float ChargingLineLookaheadCm=50;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Errors") FName LastErrorCode;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Errors") FString LastErrorMessage;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Errors") FName LastErrorCode;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Errors") FString LastErrorMessage;
  UFUNCTION(BlueprintPure,Category="Autonomy") FString ValidateJobResources(const FWarehouseWorkOrder& Job) const;
  void SetOperationError(FName Code,const FString& Message);
  bool TryAcquireCharger();
@@ -151,8 +151,8 @@ public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Battery", meta=(ClampMin="75", ClampMax="100")) float ResumeAtPercent = 80;
  // Training acceleration affects battery time only, never movement or collision steps.
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Battery", meta=(ClampMin="1", ClampMax="3600")) float BatteryTimeScale = 1;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Battery") bool bChargePending = false;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Battery") float EnergyConsumedWh = 0;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Battery") bool bChargePending = false;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Battery") float EnergyConsumedWh = 0;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Specification", meta=(ClampMin="1", ClampMax="1400")) float RatedLoadKg = 1400;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Specification", meta=(ClampMin="1")) float VehicleMassKg = 1000;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Specification", meta=(ClampMin="10", ClampMax="160")) float MaxForkHeightCm = 160;
@@ -172,13 +172,14 @@ public:
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Training") float CurrentSpeedCm = 0;
  UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Training") TObjectPtr<AWarehousePallet> TargetPallet;
  TArray<AActor*> GetPhysicalLoads() const;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Training") bool bPowered = false;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Training") EWarehouseCycle State = EWarehouseCycle::Idle;
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Training") FString Status = TEXT("E : START");
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Training") bool bPowered = false;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Training") EWarehouseCycle State = EWarehouseCycle::Idle;
+ UPROPERTY(SaveGame, VisibleAnywhere, BlueprintReadOnly, Category="Training") FString Status = TEXT("E : START");
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Traffic") bool bTrafficWaiting=false;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Traffic") bool bTrafficYielding=false;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Traffic") FString TrafficStatus;
 private:
+ friend struct FWarehouseSessionState;
  friend class FWarehouseExperimentMetrics;
  // Observation only: set by the existing gate; never used to decide motion.
  bool bExperimentSensorWaiting=false;
@@ -193,7 +194,7 @@ private:
  bool bHasRecognizedTargetPose=false;
  FTransform SensorObservedTarget;
  TMap<TWeakObjectPtr<AActor>,FTransform> SensorObservedPalletModels;
- TMap<FString,FTransform> WorkOrderSourcePoses;
+ UPROPERTY(SaveGame) TMap<FString,FTransform> WorkOrderSourcePoses;
  void UpdateSensorSnapshot();
  void InvalidateSensorSnapshot(const FString& Reason);
  bool AutonomousSensorsReady() const;
@@ -257,10 +258,10 @@ private:
  bool BeginFloorTransfer(float TargetZ, EWarehouseAIState Resume);
  bool CanRecoverBeforeElevatorBoarding(EWarehouseAIState From) const;
  float FloorBase(float WorldZ) const;
- EWarehouseAIState AfterElevator = EWarehouseAIState::Ready;
- int32 TransferFromFloor=0;
- int32 TransferToFloor=0;
- bool bFloorTransfer=false;
+ UPROPERTY(SaveGame) EWarehouseAIState AfterElevator = EWarehouseAIState::Ready;
+ UPROPERTY(SaveGame) int32 TransferFromFloor=0;
+ UPROPERTY(SaveGame) int32 TransferToFloor=0;
+ UPROPERTY(SaveGame) bool bFloorTransfer=false;
  TOptional<FTransform> ElevatorQueuePose;
  double NextElevatorRouteAttemptAt=0.0;
  TOptional<float> PlannedRackLoadYaw;
@@ -277,7 +278,7 @@ private:
  bool PrepareForksForNextWork();
  bool FindRetainedLoadSupport(FTransform& Destination) const;
  double NextForkClearanceCheck=-1;
- TMap<TWeakObjectPtr<AWarehousePallet>,double> DeferredWorkUntil;
+ UPROPERTY(SaveGame) TMap<TWeakObjectPtr<AWarehousePallet>,double> DeferredWorkUntil;
  bool RackLoadAligned() const;
  FWarehouseNavigationQuery BuildNavigationQuery() const;
  bool bUseCurrentRackWaypoints=false;
@@ -316,16 +317,16 @@ private:
  uint8 BlockedPickupFaces=0;
  bool PlanDeliveryApproach();
  bool RackApproachClear(const FTransform& PalletPose,bool Pickup) const;
- int32 RackDeliveryQuarterTurns=0;
+ UPROPERTY(SaveGame) int32 RackDeliveryQuarterTurns=0;
  float PickupApproachDistanceCm=220.f;
- EWarehouseAIState ResumeAI = EWarehouseAIState::Ready;
- EWarehouseAIState WaitResumeAI = EWarehouseAIState::Ready;
- UPROPERTY(Transient) TArray<TObjectPtr<AActor>> CarriedCargo;
+ UPROPERTY(SaveGame) EWarehouseAIState ResumeAI = EWarehouseAIState::Ready;
+ UPROPERTY(SaveGame) EWarehouseAIState WaitResumeAI = EWarehouseAIState::Ready;
+ UPROPERTY(SaveGame, Transient) TArray<TObjectPtr<AActor>> CarriedCargo;
  FTransform ObservedPallet;
- FVector RetractLocation = FVector::ZeroVector;
+ UPROPERTY(SaveGame) FVector RetractLocation = FVector::ZeroVector;
  FTransform ChargeExitPose;
  FTransform IdlePose;
- bool bOpportunityCharge=false;
+ UPROPERTY(SaveGame) bool bOpportunityCharge=false;
  bool bIdleChargeParking=false;
  double NextResourceCheck=-1;
  bool AdvanceIdleParking(float Dt);
@@ -338,7 +339,7 @@ private:
  float WaitSeconds = 0;
  bool bRouteStarted = false;
  bool bResumeAfterCheck = false;
- bool bPalletReleased = false;
+ UPROPERTY(SaveGame) bool bPalletReleased = false;
  bool IsRecovering() const;
  void RecoveryFault(const TCHAR* Reason,const TCHAR* PlayerMessage);
  bool BeginRecovery(EWarehouseAIState From,const FString& Reason);
@@ -348,7 +349,7 @@ private:
  EWarehouseAIState RecoveryResume = EWarehouseAIState::Ready;
  FTransform RecoveryGoal;
  FVector RecoveryStart = FVector::ZeroVector;
- FVector EmergencyLocation = FVector::ZeroVector;
+ UPROPERTY(SaveGame) FVector EmergencyLocation = FVector::ZeroVector;
  FVector ProgressLocation = FVector::ZeroVector;
  float LastDriveDirection = 1, RecoveryDirection = -1, RecoveryDistance = 80;
  float StalledSeconds = 0;
@@ -367,12 +368,12 @@ private:
  FVector StartLocation = FVector::ZeroVector;
  FVector WithdrawStart = FVector::ZeroVector;
  FVector ReturnLocation = FVector::ZeroVector;
- EWarehouseCycle ResumeState = EWarehouseCycle::Idle;
- bool bChargeToFull = false;
+ UPROPERTY(SaveGame) EWarehouseCycle ResumeState = EWarehouseCycle::Idle;
+ UPROPERTY(SaveGame) bool bChargeToFull = false;
  float LastDisplayedBattery = -1;
- float LiftOffset = 0;
- float PalletContactLiftCm = 0;
- bool bSupportingPallet = false;
+ UPROPERTY(SaveGame) float LiftOffset = 0;
+ UPROPERTY(SaveGame) float PalletContactLiftCm = 0;
+ UPROPERTY(SaveGame) bool bSupportingPallet = false;
  bool ClearToMove(FVector Delta, bool LiftOnly);
  // One sampling frame each game second; movement/route/turn/lift share that frame.
  bool RefreshObstacleChecks();

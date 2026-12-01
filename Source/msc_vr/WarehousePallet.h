@@ -60,6 +60,8 @@ public:
  UFUNCTION(BlueprintCallable, Category="Training")
  static void FitCollisionBounds(class UStaticMesh* Mesh);
 private:
+ friend struct FWarehouseSessionState;
+ bool ApplyWrap(const TArray<AWarehouseCargo*>& Cargo);
  UPROPERTY(VisibleAnywhere) TObjectPtr<class UStaticMeshComponent> Body;
  UPROPERTY(Transient) TArray<TObjectPtr<AWarehouseCargo>> WrappedCargo;
  UPROPERTY(Transient) TArray<TObjectPtr<UPhysicsConstraintComponent>> WrapJoints;
