@@ -807,8 +807,15 @@ void AWarehouseElevator::ReleaseVehicleReservation()
 }
 bool AWarehouseElevator::CancelTransfer(AWarehouseForklift* Vehicle)
 {
+ if (!IsValid(Vehicle)) return false;
+ if (ReservedVehicle!=Vehicle)
+ {
+  // A paused or faulted vehicle may already have been pruned from the queue.
+  ApproachQueue.Remove(Vehicle);
+  return Vehicle->Elevator==this;
+ }
  // Never release an occupied vehicle halfway through its physical transfer.
- if (!IsValid(Vehicle) || ReservedVehicle!=Vehicle || bBoarded) return false;
+ if (bBoarded) return false;
  ReleaseVehicleReservation();return true;
 }
 void AWarehouseElevator::ReleaseRecoveredVehicle(AWarehouseForklift* Vehicle)
@@ -862,14 +869,28 @@ bool AWarehouseElevator::FitsInside(AWarehouseForklift* Vehicle) const
  }
  return true;
 }
+bool AWarehouseElevator::MayApproach(AWarehouseForklift* Vehicle)
+{
+ ApproachQueue.RemoveAll([this](const auto& Entry)
+ { return !Entry.IsValid() || Entry->Elevator!=this || !Entry->bPowered || Entry->bMechanicalFailure ||
+     Entry->AIState==EWarehouseAIState::Fault || Entry->IsRemoteControlled(); });
+ if (ExitClearingVehicle.IsValid() && (!FMath::IsWithin(ExitClearingFloor,0,FloorCount) ||
+     FVector::DistSquared(ExitClearingVehicle->GetActorLocation(),WaitingPose(ExitClearingFloor).GetLocation())>FMath::Square(300.f)))
+  ExitClearingVehicle.Reset();
+ if (!IsValid(Vehicle)) return false;
+ if (ReservedVehicle==Vehicle) return true;
+ ApproachQueue.AddUnique(Vehicle);
+ return !IsValid(ReservedVehicle) && (!ExitClearingVehicle.IsValid() || ExitClearingVehicle==Vehicle) && ApproachQueue[0]==Vehicle;
+}
 bool AWarehouseElevator::RequestTransfer(AWarehouseForklift* Vehicle,int32 FromFloor,int32 ToFloor)
 {
  if (!IsValid(Vehicle) || FromFloor<0 || FromFloor>=FloorCount || ToFloor<0 || ToFloor>=FloorCount || FromFloor==ToFloor) return false;
  if (ReservedVehicle==Vehicle) return EntryFloor==FromFloor && VehicleDestinationFloor==ToFloor;
  CaptureHumanPayload();
- if (IsValid(ReservedVehicle) || Vehicle->GetTransferMassKg()>FMath::Min(2000.f,RatedMassKg) ||
-     !CheckInterlocks().IsEmpty() || !AtWaitingPose(Vehicle,WaitingPose(FromFloor))) return false;
+ if (Vehicle->GetTransferMassKg()>FMath::Min(2000.f,RatedMassKg) || !AtWaitingPose(Vehicle,WaitingPose(FromFloor)) ||
+     !MayApproach(Vehicle) || !CheckInterlocks().IsEmpty()) return false;
  ReservedVehicle=Vehicle;EntryFloor=FromFloor;VehicleDestinationFloor=ToFloor;bBoarded=false;
+ ApproachQueue.Remove(Vehicle);
  if (CurrentFloor==FromFloor && State==EWarehouseElevatorState::AwaitExit && ActualDoorOpening()>=124.f)
  { SetState(EWarehouseElevatorState::AwaitBoarding,TEXT("FMS CALL AT OPEN LANDING - ENTRY PERMITTED"));return true; }
  QueueStop(FromFloor);return true;
@@ -923,8 +944,11 @@ bool AWarehouseElevator::IsCertifiedLandingSeam(AWarehouseForklift* Vehicle,cons
      FMath::Abs(Contact.ImpactPoint.Z-FloorHeight(CurrentFloor))>.5f) return false;
  const FVector Centre=Wheel->GetComponentLocation();
  const float Radius=Wheel->GetStaticMesh()->GetBoundingBox().GetExtent().Z*Wheel->GetComponentScale().GetAbs().Z;
- const float CentreX=GetActorTransform().InverseTransformPosition(Centre).X;
- if (Gap>Radius || CentreX<SlabEdge-.2f || CentreX>DeckEdge+.2f || FVector::Dist2D(Centre,Contact.ImpactPoint)>Radius) return false;
+ // Convex sweeps can return a point farther along the slab edge than the
+ // tread. Verify the span across the gap at the wheel's own travel line.
+ const FVector LocalCentre=GetActorTransform().InverseTransformPosition(Centre);
+ if (Gap>Radius || LocalCentre.X<SlabEdge-.2f || LocalCentre.X>DeckEdge+.2f ||
+     FMath::Abs(LocalCentre.Y)>115 || FMath::Abs(LocalCentre.X-Local.X)>Radius) return false;
  // At the middle of the measured gap a round tyre rests on both top edges,
  // not on a plane beneath its centre. For an 8cm radius/6cm gap the physical
  // sag is 0.585cm and the edge normal Z is 0.927. Allow 2mm for the convex
@@ -934,9 +958,9 @@ bool AWarehouseElevator::IsCertifiedLandingSeam(AWarehouseForklift* Vehicle,cons
  const float BottomOffset=Centre.Z-Radius-FloorHeight(CurrentFloor);
  if (BottomOffset< -MaxSag || BottomOffset>.5f || Contact.Normal.Z<(SupportedHeight-ContactTolerance)/Radius) return false;
  FHitResult Deck,Slab;
- const FVector OnDeck=GetActorTransform().TransformPosition(FVector(DeckEdge+5,Local.Y,CurrentFloor*400));
+ const FVector OnDeck=GetActorTransform().TransformPosition(FVector(DeckEdge+5,LocalCentre.Y,CurrentFloor*400));
  if (!TraceCertifiedPlatformSupport(Vehicle,OnDeck,Deck)) return false;
- const FVector OnSlab=GetActorTransform().TransformPosition(FVector(SlabEdge-1.5f,Local.Y,CurrentFloor*400));
+ const FVector OnSlab=GetActorTransform().TransformPosition(FVector(SlabEdge-1.5f,LocalCentre.Y,CurrentFloor*400));
  FCollisionQueryParams Params(SCENE_QUERY_STAT(CertifiedLiftSeam),false,Vehicle);
  return Surface->LineTraceComponent(Slab,OnSlab+FVector(0,0,2),OnSlab-FVector(0,0,2),Params) &&
      Slab.ImpactNormal.Z>.98f && FMath::Abs(Slab.ImpactPoint.Z-Deck.ImpactPoint.Z)<.5f;
@@ -968,6 +992,7 @@ bool AWarehouseElevator::ConfirmBoarded(AWarehouseForklift* Vehicle)
 bool AWarehouseElevator::ConfirmExited(AWarehouseForklift* Vehicle)
 {
  if (!CanExit(Vehicle) || !AtWaitingPose(Vehicle,WaitingPose(VehicleDestinationFloor)) || !PortalClear()) return false;
+ ExitClearingVehicle=Vehicle;ExitClearingFloor=VehicleDestinationFloor;
  ReleaseVehicleReservation();++CompletedTransfers;HumanDoorIdleSeconds=0;
  if (!PendingStops.IsEmpty()) StartNextStop();
  else SetState(EWarehouseElevatorState::ClosingEmpty,TEXT("EXIT CONFIRMED - RELEASE VEHICLE / RETAIN HUMAN REQUESTS"));
@@ -1007,16 +1032,21 @@ bool AWarehouseElevator::SetDoors(bool Open,float Dt)
   { Status=TEXT("DOOR MOTION OBSTRUCTED"); return false; }
  }
  DoorOpening=Next;
+ ApplyDoorDriveTargets();
+ return Open ? ActualDoorOpening()>=124.f : AreLandingDoorsClosed();
+}
+void AWarehouseElevator::ApplyDoorDriveTargets()
+{
  for (int32 I=0; I<FloorCount*2; ++I)
  {
   const int32 Floor=I/2; const float Side=I%2 ? 1.f : -1.f;
   const float Opening=Floor==CurrentFloor ? DoorOpening : 0.f;
-  if (DoorJoints.IsValidIndex(I)) DoorJoints[I]->SetLinearPositionTarget(FVector(0,Side*(62.5f-Opening),0));
+  if (!DoorJoints.IsValidIndex(I) || !DoorJoints[I] || !Gates.IsValidIndex(I) || !Gates[I]) continue;
+  DoorJoints[I]->SetLinearPositionTarget(FVector(0,Side*(62.5f-Opening),0));
   // Updating a Chaos drive target does not wake a settled native body.
   const float ActualY=GetActorTransform().InverseTransformPosition(Gates[I]->GetComponentLocation()).Y;
   if (FMath::Abs(ActualY-Side*(60.f+Opening))>.1f) Gates[I]->WakeAllRigidBodies();
  }
- return Open ? ActualDoorOpening()>=124.f : AreLandingDoorsClosed();
 }
 bool AWarehouseElevator::MovePlatform(int32 Floor,float Dt)
 {

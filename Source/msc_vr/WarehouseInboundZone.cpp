@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "CollisionQueryParams.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 AWarehouseInboundZone::AWarehouseInboundZone()
 {
@@ -285,18 +287,33 @@ void AWarehouseInboundZone::ScanInbound()
   const float Height=Bounds.Max.Z-Bounds.Min.Z;
   AWarehouseForklift* BestVehicle=nullptr;
   int32 BestSlot=INDEX_NONE; float BestCost=MAX_flt;
+  const bool Diagnose=FParse::Param(FCommandLine::Get(),TEXT("DriveDiagnostics"));
+  TArray<FString> DispatchChoices;
   for (const auto& VehiclePtr : Fleet)
   {
    auto* Vehicle=VehiclePtr.Get();
-   if (!IsValid(Vehicle) || !Vehicle->CanAcceptNewWork() || !Vehicle->PendingJobs.IsEmpty() || !Vehicle->ActiveJob.JobId.IsEmpty() || Mass>Vehicle->RatedLoadKg) continue;
+   if (!IsValid(Vehicle)) continue;
+   const bool CanWork=Vehicle->CanAcceptNewWork();
+   const bool Idle=Vehicle->PendingJobs.IsEmpty() && Vehicle->ActiveJob.JobId.IsEmpty();
+   const bool Capacity=Mass<=Vehicle->RatedLoadKg;
+   if (!CanWork || !Idle || !Capacity)
+   {
+    if (Diagnose) DispatchChoices.Add(FString::Printf(TEXT("%s available=%d idle=%d capacity=%d power=%d battery=%.1f job=%s queued=%d"),
+     *Vehicle->VehicleName,CanWork,Idle,Capacity,Vehicle->bPowered,Vehicle->BatteryPercent,*Vehicle->ActiveJob.JobId,Vehicle->PendingJobs.Num()));
+    continue;
+   }
+   float VehicleCost=MAX_flt;int32 VehicleSlot=INDEX_NONE;
    for (int32 Slot=0;Slot<RackSlots.Num();++Slot)
    {
     if (RackSlots[Slot].Pose.GetLocation().Z-GetActorLocation().Z+20>Vehicle->MaxForkHeightCm || !SlotClear(Slot,Pallet,Loads,Height,Mass)) continue;
     const FVector Pickup=Pallet->GetActorLocation()-Pallet->GetActorForwardVector()*220;
     const float Cost=FVector::Dist2D(Vehicle->GetActorLocation(),Pickup)+
        FVector::Dist2D(Pallet->GetActorLocation(),RackSlots[Slot].Pose.GetLocation())+RackSlots[Slot].Pose.GetLocation().Z;
+    if (Diagnose && Cost<VehicleCost) { VehicleCost=Cost;VehicleSlot=Slot; }
     if (Cost<BestCost) { BestCost=Cost; BestSlot=Slot; BestVehicle=Vehicle; }
    }
+   if (Diagnose) DispatchChoices.Add(VehicleSlot==INDEX_NONE ? Vehicle->VehicleName+TEXT(" no compatible rack slot") :
+    FString::Printf(TEXT("%s rack=%s cost=%.1f"),*Vehicle->VehicleName,*RackSlots[VehicleSlot].Name,VehicleCost));
   }
   if (!BestVehicle) continue;
   FWarehouseWorkOrder Job;
@@ -310,6 +327,7 @@ void AWarehouseInboundZone::ScanInbound()
    Reservations.Add(Entry);RequestedPallets.Remove(Pallet); ++DispatchedCount;
    UE_LOG(LogTemp,Log,TEXT("INBOUND_DISPATCH %s pallet=%s rack=%s vehicle=%s mass=%.1f"),
     *Job.JobId,*Pallet->GetName(),*RackSlots[BestSlot].Name,*BestVehicle->VehicleName,Mass);
+   if (Diagnose) UE_LOG(LogTemp,Log,TEXT("INBOUND_DISPATCH_CHOICES %s [%s]"),*Job.JobId,*FString::Join(DispatchChoices,TEXT("; ")));
   }
  }
  TArray<AWarehousePallet*> Queue;

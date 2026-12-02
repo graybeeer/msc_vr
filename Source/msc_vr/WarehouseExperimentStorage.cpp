@@ -417,6 +417,7 @@ struct FWarehouseSessionState
   if (auto* Lift=Cast<AWarehouseElevator>(Actor))
   {
    Lift->SetDeckLock(Lift->State!=EWarehouseElevatorState::Calling && Lift->State!=EWarehouseElevatorState::Travelling);
+   Lift->ApplyDoorDriveTargets();
    Lift->UpdateHumanIndicators();
   }
   if (auto* Lift=Cast<AWarehousePalletLift>(Actor))

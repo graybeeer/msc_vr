@@ -8,6 +8,26 @@ from apply_real_world_scale import fit
 
 LEVEL='/Game/FirstPerson/Lvl_FirstPerson'
 
+def add_gallery_lanes(vehicle):
+    # The open atrium separates the rack aisles. Cross on a gallery at either end.
+    anchors = list(vehicle.get_editor_property('navigation_anchors'))
+    for x, y, yaw in (
+        (650, 1500, 90), (650, 1500, 180), (0, 1550, 180),
+        (-1000, 1550, 180), (-1000, 1100, -90), (-1100, 450, -90),
+        (-1100, -250, -90), (-1100, -950, -90), (-1000, -1500, 0),
+        (0, -1550, 0), (1000, -1500, 0), (1000, -950, 90),
+        (1000, -250, 90), (1000, 450, 90), (1000, 1100, 90),
+    ):
+        pose = unreal.Transform(location=unreal.Vector(x, y, 400), rotation=unreal.Rotator(yaw=yaw))
+        if any((anchor.translation-pose.translation).length() < 1 and
+               abs(unreal.MathLibrary.normalized_delta_rotator(
+                   anchor.rotation.rotator(), pose.rotation.rotator()).yaw) < 1 for anchor in anchors):
+            continue
+        anchors.append(pose)
+    if len(anchors) != len(vehicle.get_editor_property('navigation_anchors')):
+        vehicle.modify()
+        vehicle.set_editor_property('navigation_anchors', anchors)
+
 def configure_mezzanine():
     actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     existing={a.get_actor_label():a for a in actors.get_all_level_actors()}
@@ -190,6 +210,7 @@ def configure_mezzanine():
         block(f'L{f+1}_WaitLine',(1000,1250,f*400+.2),(350,6,.3),yellow,f,False)
         sign(f'L{f+1}_LiftSign',f'L{f+1} / AGV LIFT - WAIT\n2000 kg incl. vehicle',(1000,1390,f*400+315),f,size=17)
     vehicle.set_editor_property('navigation_anchors',anchors)
+    add_gallery_lanes(vehicle)
     # A real supported closed carton travels with the existing training pallet.
     training=named['WH_TrainingPallet']
     box=setup(actors.spawn_actor_from_class(unreal.WarehouseCargo,unreal.Vector()),'TransferCargo',0)

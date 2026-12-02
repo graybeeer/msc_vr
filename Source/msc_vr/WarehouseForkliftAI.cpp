@@ -394,6 +394,7 @@ bool AWarehouseForklift::RackApproachClear(const FTransform& PalletPose,bool Pic
 }
 bool AWarehouseForklift::PlanDeliveryApproach()
 {
+ if (RackRealignJobId!=ActiveJob.JobId) { RackRealignJobId=ActiveJob.JobId;RackRealignCount=0; }
  // Keep the last usable face for recovery if none of the new candidates connects.
  const int32 PreviousFace=RackDeliveryQuarterTurns;
  RackDeliveryQuarterTurns=0;
@@ -418,11 +419,12 @@ bool AWarehouseForklift::PlanDeliveryApproach()
   return false;
  }
  const FTransform Start=NavigationTransform();
+ const float Standoff=220.f+60.f*FMath::Clamp(RackRealignCount,0,2);
  TArray<int32> Faces{0,1,2,3};
  auto Cost=[&](int32 Face)
  {
   TGuardValue<int32> CandidateFace(RackDeliveryQuarterTurns,Face);
-  const FTransform Goal=PalletApproach(ActiveJob.Destination,220);
+  const FTransform Goal=PalletApproach(ActiveJob.Destination,Standoff);
   return FVector::Dist2D(Start.GetLocation(),Goal.GetLocation())+
    FMath::Abs(FMath::FindDeltaAngleDegrees(Start.Rotator().Yaw,Goal.Rotator().Yaw))*2.f;
  };
@@ -431,7 +433,7 @@ bool AWarehouseForklift::PlanDeliveryApproach()
  {
   RackDeliveryQuarterTurns=Face;
   if (!RackApproachClear(ActiveJob.Destination,false)) continue;
-  if (!PlanAutonomousRoute(PalletApproach(ActiveJob.Destination,220))) continue;
+  if (!PlanAutonomousRoute(PalletApproach(ActiveJob.Destination,Standoff))) continue;
   PlannedRackLoadYaw=TargetPallet->GetActorTransform().GetRelativeTransform(GetActorTransform()).Rotator().Yaw;
   ReportJob(TEXT("DELIVERY_ENTRY_SELECTED"),FString::Printf(TEXT("Rack pallet orientation %d degrees; vehicle heading %.1f"),Face*90,PalletApproach(ActiveJob.Destination,220).Rotator().Yaw));
   return true;
@@ -1533,16 +1535,14 @@ bool AWarehouseForklift::BeginFloorTransfer(float TargetZ,EWarehouseAIState Resu
  { FaultAI(TEXT("ELEVATOR OVERLOAD (VEHICLE + LOAD)")); return true; }
  const FString Fault=Elevator->CheckInterlocks();
  if (!Fault.IsEmpty()) { FaultAI(Fault); return true; }
- const bool bOccupied=IsValid(Elevator->ReservedVehicle) && Elevator->ReservedVehicle!=this;
- if (!bOccupied && !PlanAutonomousRoute(Elevator->WaitingPose(TransferFromFloor)))
- { StopFor(TEXT("NO CLEAR ROUTE TO ELEVATOR")); return true; }
  AfterElevator=Resume; bFloorTransfer=true;
  ElevatorQueuePose.Reset();NextElevatorRouteAttemptAt=0;
- if (bOccupied)
+ if (!Elevator->MayApproach(this) || !PlanAutonomousRoute(Elevator->WaitingPose(TransferFromFloor)))
  {
   PlannedRoute.Reset();
   if (FleetCoordinator) FleetCoordinator->Release(this);
-  TransitionAI(EWarehouseAIState::ElevatorCall,TEXT("ELEVATOR IN USE - KEEP LANDING CLEAR"));
+  TransitionAI(EWarehouseAIState::ElevatorCall,TEXT("WAIT FOR ELEVATOR APPROACH - KEEP LANDING CLEAR"));
+  NextElevatorRouteAttemptAt=GetWorld()->GetTimeSeconds()+3.;
   return true;
  }
  TransitionAI(EWarehouseAIState::ElevatorApproach,TEXT("NAVIGATE TO ELEVATOR WAITING POINT"));
@@ -1900,6 +1900,7 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   if (LiftTo(10.5f)) Next(EWarehouseAIState::PlanDelivery,TEXT("PLAN LOADED ROUTE"));
   break;
  case EWarehouseAIState::PlanDelivery:
+  if (ActiveJob.bRackDestination && LiftOffset>20.f && !LiftTo(10.5f)) break;
   if (BeginFloorTransfer(ActiveJob.Destination.GetLocation().Z,EWarehouseAIState::PlanDelivery)) break;
   if (!WaitForDestinationClear(Dt)) break;
   if (PlanDeliveryApproach())
@@ -1926,7 +1927,8 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
    if (FollowRoute(LoadedTravelSpeedCm,Dt)) Next(EWarehouseAIState::PlanDelivery,TEXT("AISLE CLEAR - PLAN LOADED ROUTE"));
    break;
   }
-  Route(PalletApproach(ActiveJob.Destination,220),EWarehouseAIState::AlignUnload,TEXT("ALIGN UNLOADING POSITION"),LoadedTravelSpeedCm);
+  Route(PalletApproach(ActiveJob.Destination,DropHeight>5.f && ActiveJob.bRackDestination ? 220.f+60.f*FMath::Clamp(RackRealignCount,0,2) : 220.f),
+   EWarehouseAIState::AlignUnload,TEXT("ALIGN UNLOADING POSITION"),LoadedTravelSpeedCm);
   break;
  case EWarehouseAIState::AlignUnload:
  {
@@ -2062,8 +2064,14 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
    float Cost;
    if (!ConnectPoses(GetActorTransform(),FTransform(Heading,Point),PlannedRoute,Cost))
    {
-    UE_LOG(LogTemp,Log,TEXT("AGV_PRECISE_APPROACH_FAIL %s from=%s yaw=%.2f to=%s yaw=%.2f rack=%d drop=%.1f"),*VehicleName,*GetActorLocation().ToCompactString(),GetActorRotation().Yaw,
-     *Point.ToCompactString(),Heading.Yaw,ActiveJob.bRackDestination,DropHeight);
+    UE_LOG(LogTemp,Log,TEXT("AGV_PRECISE_APPROACH_FAIL %s from=%s yaw=%.2f to=%s yaw=%.2f rack=%d drop=%.1f load_relative=%s retry=%d detail=%s"),*VehicleName,*GetActorLocation().ToCompactString(),GetActorRotation().Yaw,
+     *Point.ToCompactString(),Heading.Yaw,ActiveJob.bRackDestination,DropHeight,*Relative.ToString(),RackRealignCount,*NavigationBlockDetail);
+    if (ActiveJob.bRackDestination && DropHeight>5.f && RackRealignCount<2)
+    {
+     ++RackRealignCount;
+     Next(EWarehouseAIState::PlanDelivery,TEXT("RACK INSERTION BLOCKED - LOWER LOAD AND REAPPROACH"));
+     break;
+    }
     // Right at a floor slot a few centimetres and degrees off cannot be joined by any curve: back off and
     // approach again through the bounded recovery instead of stopping for an operator at once.
     if (!ActiveJob.bRackDestination && FVector::Dist2D(GetActorLocation(),Point)<60.f && BeginRecovery(EWarehouseAIState::AlignUnload,TEXT("FLOOR LOAD ALIGNMENT OUTSIDE SLOT"))) break;
@@ -2321,7 +2329,7 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   { if (IsValid(ChargingStation)) ChargingStation->Release(this); Next(EWarehouseAIState::Ready,TEXT("READY - WAITING FOR WORK ORDER")); }
   break;
  case EWarehouseAIState::ElevatorApproach:
-  if (!ElevatorQueuePose.IsSet() && IsValid(Elevator->ReservedVehicle) && Elevator->ReservedVehicle!=this)
+  if (!ElevatorQueuePose.IsSet() && !Elevator->MayApproach(this))
   {
    PlannedRoute.Reset();
    if (FleetCoordinator) FleetCoordinator->Release(this);
@@ -2338,16 +2346,18 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
  case EWarehouseAIState::ElevatorCall:
  {
   // Continue physical low-speed alignment after route braking settles.
-  if (AIElapsed>180.f) { FaultAI(TEXT("ELEVATOR RESERVATION TIMEOUT"));break; }
   const FTransform Landing=Elevator->WaitingPose(TransferFromFloor);
-  const bool bOccupied=IsValid(Elevator->ReservedVehicle) && Elevator->ReservedVehicle!=this;
+  const bool bOccupied=!Elevator->MayApproach(this);
+  if (bOccupied) AIElapsed-=Dt; // A preceding trip still owns the passage.
+  else if (AIElapsed>180.f) { FaultAI(TEXT("ELEVATOR APPROACH TIMEOUT - CHECK LANDING"));break; }
+  const bool bNearPassage=FVector::DistSquared2D(GetActorLocation(),Landing.GetLocation())<=FMath::Square(240.f);
   const bool bFarFromLanding=FVector::DistSquared2D(GetActorLocation(),Landing.GetLocation())>FMath::Square(20.f);
   if (bOccupied || ElevatorQueuePose.IsSet() || bFarFromLanding)
   {
    BrakeDrive();
    const double Now=GetWorld()->GetTimeSeconds();
-   if ((bOccupied && ElevatorQueuePose.IsSet()) || FMath::Abs(CurrentSpeedCm)>=1.f || Now<NextElevatorRouteAttemptAt) break;
-   NextElevatorRouteAttemptAt=Now+2.0;
+   if ((bOccupied && (!bNearPassage || ElevatorQueuePose.IsSet())) || FMath::Abs(CurrentSpeedCm)>=1.f || Now<NextElevatorRouteAttemptAt) break;
+   NextElevatorRouteAttemptAt=Now+3.0;
    if (bOccupied)
    {
     // The landing is also the exit for the platform. Use a checked waiting point to either side.
@@ -2371,7 +2381,7 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
     Next(EWarehouseAIState::ElevatorApproach,TEXT("ELEVATOR FREE - NAVIGATE TO WAITING POINT"));
     bRouteStarted=true;
    }
-   else StopFor(TEXT("OBSTACLE / NO CLEAR ROUTE TO ELEVATOR"));
+   else SetStatus(TEXT("ELEVATOR APPROACH BLOCKED - WAIT / REPLAN"));
    break;
   }
   if (!MovePrecise(Landing.GetLocation(),5,Dt)) break;

@@ -9,6 +9,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(__file__))
 from apply_real_world_scale import fit
+from configure_mezzanine import add_gallery_lanes
 
 LEVEL = '/Game/FirstPerson/Lvl_FirstPerson'
 FLEET = (
@@ -81,6 +82,7 @@ def configure_dual_forklifts():
             unreal.Transform(location=unreal.Vector(x, y, 0), rotation=unreal.Rotator(yaw=90))
             for y in (charger_y + 160, start_y, source_y - 320, destination_y - 320)
         ])
+        add_gallery_lanes(vehicle)
         vehicle.set_editor_property('pending_jobs', [unreal.WarehouseWorkOrder(
             job_id=job_id, source_system='FMS-L1-FLEET', pallet=pallet,
             destination=unreal.Transform(location=unreal.Vector(x, destination_y, 0), rotation=unreal.Rotator(yaw=90)))])

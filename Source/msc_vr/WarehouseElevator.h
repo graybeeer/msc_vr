@@ -70,6 +70,7 @@ public:
  // PLC-authorized deck support only; never a world/unknown-ground query.
  bool TraceCertifiedPlatformSupport(AWarehouseForklift* Vehicle,FVector Point,FHitResult& Support) const;
  bool IsCertifiedLandingSeam(AWarehouseForklift* Vehicle,const UStaticMeshComponent* Wheel,const FHitResult& Contact) const;
+ bool MayApproach(AWarehouseForklift* Vehicle);
  UFUNCTION(BlueprintCallable, Category="Elevator") bool RequestTransfer(AWarehouseForklift* Vehicle,int32 FromFloor,int32 ToFloor);
  UFUNCTION(BlueprintCallable, Category="Elevator") bool ConfirmBoarded(AWarehouseForklift* Vehicle);
  UFUNCTION(BlueprintCallable, Category="Elevator") bool ConfirmExited(AWarehouseForklift* Vehicle);
@@ -122,6 +123,9 @@ private:
  UPROPERTY(SaveGame) float DoorOpening=0;
  UPROPERTY(SaveGame) int32 EntryFloor=0;
  UPROPERTY(SaveGame) bool bBoarded=false;
+ UPROPERTY(SaveGame) TArray<TWeakObjectPtr<AWarehouseForklift>> ApproachQueue;
+ UPROPERTY(SaveGame) TWeakObjectPtr<AWarehouseForklift> ExitClearingVehicle;
+ UPROPERTY(SaveGame) int32 ExitClearingFloor=INDEX_NONE;
  bool bCargoModelApplied=false;
  void UpdateCargoModelFloors();
  void UpdateHumanIndicators();
@@ -140,6 +144,7 @@ private:
  FVector HumanCabinPanelPosition() const;
  bool FitsInside(AWarehouseForklift* Vehicle) const;
  bool SetDoors(bool Open,float Dt);
+ void ApplyDoorDriveTargets();
  float ActualDoorOpening() const;
  void SetDeckLock(bool Locked);
  bool MovePlatform(int32 Floor,float Dt);

@@ -211,7 +211,7 @@ bool AWarehouseForklift::PhysicalPoseClear(const FTransform& Pose,bool CheckTran
  FHitResult Ground;
  const FVector P=Pose.GetLocation();
  if (SensorMode==EWarehouseSensorMode::Autonomous)
- { if (!PerceivedFloorSupport(P,&Ground)) return false; }
+ { if (!PerceivedFloorSupport(P,&Ground)) { NavigationBlockDetail=TEXT("no mapped floor support");return false; } }
  else if (!GetWorld()->LineTraceSingleByChannel(Ground,P+FVector(0,0,3),P-FVector(0,0,5),ECC_Visibility,FloorParams) ||
           Ground.ImpactNormal.Z<.98f) return false;
  // Linear movement uses ClearToMove's swept contact test. A snapshot overlap
@@ -233,7 +233,8 @@ bool AWarehouseForklift::PhysicalPoseClear(const FTransform& Pose,bool CheckTran
   if (SensorMode==EWarehouseSensorMode::Autonomous)
   {
    TArray<AActor*> Ignored=Loads;
-   if (!PerceivedPartClear(Part,Candidate,Ignored,Ground.GetComponent())) return false;
+   if (!PerceivedPartClear(Part,Candidate,Ignored,Ground.GetComponent()))
+   { NavigationBlockDetail=TEXT("part clearance: ")+Part->GetName();return false; }
    continue;
   }
   if (Part->BodyInstance.WeldParent) continue;

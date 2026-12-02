@@ -24,6 +24,7 @@ Unreal Engine 5.8 기반 PC용 무인 지게차 교육 시뮬레이션이다. �
 | 공간 편집·시간 | `WarehouseLayoutEditor`, `WarehouseLayoutSnap`, `WarehouseBuildingLayout`, `WarehouseConstructionEditor`, `WarehouseSimulationClock` | 세션 내 재배치·건물 편집, 지도 갱신, 1/2/4배 시계 |
 | 배치 보관·반복 실험·성과 | `WarehouseExperimentStorage`, `WarehouseExperimentSubsystem`, `WarehouseExperimentMetrics`, `WarehouseExperimentUI` | 초기 배치 JSON 복원, 공통 주문·새 레벨 반복, 완료·대기 시간과 CSV/JSON 비교 |
 | 게임 진행 저장·이어하기 | `WarehouseExperimentSubsystem::SaveSessionAndExit`/`ContinueSession`, `WarehouseExperimentStorage::SaveSession`, `WarehousePlayMode` | 진행용 JSON 및 운영 상태 복원, `Scripts/verify_warehouse_session_pie.py` |
+| 승강기 문턱에서 저장·이어하기 및 두 차량 층간 운반 | `WarehouseElevator::MayApproach`/`ApplyDoorDriveTargets`, `WarehouseExperimentStorage`의 `ResumeServices`, `Scripts/verify_dual_elevator_session_pie.py` | 기본 맵 2층의 좌우 랙에서 1층까지 운반. `-WarehouseSessionTest -QA12Reload`로 하차 중 저장 및 이어하기. 검증 범위는 `MEZZANINE.md` |
 | 검증·모델·맵 | `Scripts/verify_*`, `Art/`, `Content/`, `Config/` | 회귀 검사·적용 도구, 자체 모델 원본, Unreal 에셋·맵, 실행 설정 |
 
 관제·차량·설비는 현재 같은 게임 프로세스 안에서 연결된다. `Source/msc_vr/Agv/`의 센서·위치 추정과 `AgvHybridPlanner.cpp`의 경로 검색을 기존 운용 차량에 연결하며 독립 타이어·내비게이터·안전 제어는 활성화하지 않는다. 자세한 상태 흐름과 정보 경계는 [알고리즘 도식](FLEET_ALGORITHM_COMPARISON.md)과 [자율 운반 기준](AUTONOMY.md)을 따른다.
@@ -323,6 +324,7 @@ msc_vr/
     verify_conveyor_layout_pie.py
     verify_conveyor_transport_pie.py
     verify_conveyor_turntable_pie.py
+    verify_dual_elevator_session_pie.py
     verify_dual_forklifts_remote_pie.py
     verify_dynamic_forklift_transfer_pie.py
     verify_dynamic_warehouse_startup.py
