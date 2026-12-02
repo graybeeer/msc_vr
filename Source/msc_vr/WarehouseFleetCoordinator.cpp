@@ -247,6 +247,16 @@ bool AWarehouseFleetCoordinator::Permit(AWarehouseForklift* V,const FTransform* 
    }
    V->PlannedRoute=Saved;V->RouteIndex=Index;
   }
+  // A faulted truck in the aisle waits for its operator and cannot retreat. Escalating the waiting truck as well
+  // stopped the whole fleet 0.03s after one fault (2026-11-26 s9). Wait for that recovery, or take other work.
+  if (It->AIState==EWarehouseAIState::Fault || It->bEmergencyBlocked)
+  {
+   Waiting(V,FString::Printf(TEXT("관제: %s 고장 · 작업자 복구 대기"),*It->VehicleName));
+   if (GetWorld()->GetTimeSeconds()-Request.BlockedSince>10 &&
+       V->TryDeferCurrentWork(TEXT("TRAFFIC BLOCKED BY FAULTED VEHICLE"),FString::Printf(TEXT("%s 고장으로 통로가 막혀 다른 작업을 먼저 처리합니다."),*It->VehicleName)))
+    UE_LOG(LogTemp,Log,TEXT("FLEET_FAULTED_BLOCKER_DEFER %s blocked_by=%s"),*V->VehicleName,*It->VehicleName);
+   return false;
+  }
   Waiting(V,TEXT("관제: 통로 점유 · 안전 공간 확인 중"));
   if (GetWorld()->GetTimeSeconds()-Request.BlockedSince>10)
    V->RecoveryFault(TEXT("TRAFFIC NO SAFE ESCAPE - OPERATOR REQUIRED"),TEXT("통로를 점유한 차량의 안전한 퇴로가 없습니다. 작업자 복구가 필요합니다."));

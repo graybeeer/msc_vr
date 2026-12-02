@@ -1863,8 +1863,50 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
    TrackCargo();
    bSupportingPallet=true;
   }
+  if (AIElapsed<=Dt*1.5f)
+  {
+   // Tall cargo stored just under the next rack beam rose into it with the usual 10.5cm lift and was dragged off the
+   // pallet on the way out (2026-11-26 s9: cargo top vs the beam at 238cm, LOAD SLIPPED, both trucks stopped).
+   // Lift only what the published structure over the load and its withdrawal path leaves, keeping 2cm clear.
+   PickupLiftCm=10.5f;bAbandonPickup=false;
+   if (SensorKit && AutonomousSensorsReady())
+   {
+    FBox Load(ForceInit);
+    for (AActor* Item : GetPhysicalLoads()) if (IsValid(Item)) Load+=AWarehouseDamageSystem::GetPhysicalBounds(Item);
+    if (Load.IsValid)
+    {
+     const FVector Back=-GetActorForwardVector().GetSafeNormal2D()*160.f;
+     FBox Path=Load+Load.ShiftBy(Back);
+     Path.Min.Z=Load.Max.Z-1.f;Path.Max.Z=Load.Max.Z+PickupLiftCm+2.f;
+     FAgvObstacleIndices Candidates;SensorKit->FindKnownCandidates(Path,Candidates);
+     float Headroom=TNumericLimits<float>::Max();
+     for (int32 Index : Candidates)
+     {
+      const FBox& Over=SensorKit->GetKnownObstacles()[Index].WorldBounds;
+      if (Over.Intersect(Path) && Over.Min.Z>=Load.Max.Z-1.f) Headroom=FMath::Min(Headroom,float(Over.Min.Z-Load.Max.Z));
+     }
+     if (Headroom<TNumericLimits<float>::Max())
+     {
+      PickupLiftCm=FMath::Clamp(Headroom-2.f,0.f,10.5f);
+      UE_LOG(LogTemp,Log,TEXT("AGV_PICKUP_LIFT_HEADROOM %s headroom=%.1f lift=%.1f load_top=%.1f"),*VehicleName,Headroom,PickupLiftCm,Load.Max.Z);
+     }
+    }
+   }
+   // The pallet must clear its support to slide out; below that the load cannot leave without touching the beam.
+   // Nothing is lifted yet: slide the empty forks back out and leave this load for an operator, rather than parking
+   // the truck in front of the rack (2026-12-01 s9: 1.5cm between the cargo and the beam).
+   if (PickupLiftCm<4.f)
+   {
+    UE_LOG(LogTemp,Log,TEXT("AGV_PICKUP_HEADROOM_ABANDON %s lift=%.1f"),*VehicleName,PickupLiftCm);
+    bSupportingPallet=false;CarriedCargo.Reset();bAbandonPickup=true;
+    RetractLocation=GetActorLocation()-GetActorForwardVector()*FMath::Max(PickupApproachDistanceCm<220.f ? 120.f : 130.f,
+     FVector::Dist2D(GetActorLocation(),PalletApproach(ObservedPallet,PickupApproachDistanceCm,true).GetLocation()));
+    Next(EWarehouseAIState::DepartPickup,TEXT("SLOT HEADROOM TOO LOW - WITHDRAW EMPTY FORKS"));
+    break;
+   }
+  }
   // A pallet on the top rack level leaves less than 10.5cm of stroke: lift what the mast allows.
-  const float GoalHeight=FMath::Min(SourceHeight+10.5f,FMath::Clamp(MaxForkHeightCm,10.f,160.f)-9.5f);
+  const float GoalHeight=FMath::Min(SourceHeight+PickupLiftCm,FMath::Clamp(MaxForkHeightCm,10.f,160.f)-9.5f);
   if (LiftTo(GoalHeight)) Next(EWarehouseAIState::VerifyLoad,TEXT("VERIFY LOAD PRESENT / MASS"));
   else if (bPowered && AIState==EWarehouseAIState::LiftLoad)
   {
@@ -1897,7 +1939,18 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
   if (MovePrecise(RetractLocation,WarehouseWorkSpeed(20,45,75,100,100),Dt)) Next(EWarehouseAIState::TravelHeight,TEXT("LOWER TO TRAVEL HEIGHT"));
   break;
  case EWarehouseAIState::TravelHeight:
-  if (LiftTo(10.5f)) Next(EWarehouseAIState::PlanDelivery,TEXT("PLAN LOADED ROUTE"));
+  if (!LiftTo(10.5f)) break;
+  if (bAbandonPickup)
+  {
+   bAbandonPickup=false;
+   AWarehousePallet* Left=ActiveJob.Pallet;
+   if (!TryDeferCurrentWork(TEXT("LOAD TOO TALL FOR SLOT HEADROOM"),TEXT("적재물이 위쪽 랙 보에 닿아 들 수 없습니다. 작업자가 화물 높이를 확인해야 합니다.")))
+   { FaultAI(TEXT("LOAD TOO TALL FOR SLOT HEADROOM - OPERATOR REQUIRED")); break; }
+   // The load cannot leave that slot until someone changes it; do not come back for it every 30s.
+   if (IsValid(Left)) DeferredWorkUntil.Add(Left,GetWorld()->GetTimeSeconds()+600.);
+   break;
+  }
+  Next(EWarehouseAIState::PlanDelivery,TEXT("PLAN LOADED ROUTE"));
   break;
  case EWarehouseAIState::PlanDelivery:
   if (BeginFloorTransfer(ActiveJob.Destination.GetLocation().Z,EWarehouseAIState::PlanDelivery)) break;

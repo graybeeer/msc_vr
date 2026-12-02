@@ -307,6 +307,9 @@ private:
  bool PalletOnForks() const;
  float LostSupportSeconds = 0;
  float LiftInitialHeight=0,LiftProgressHeight=0,LiftProgressAt=0;
+ // Pickup lift above the source, limited by the published structure over the load and its way out (see LiftLoad).
+ float PickupLiftCm=10.5f;
+ bool bAbandonPickup=false;
  FTransform PalletApproach(const FTransform& PalletPose,float Distance,bool Pickup=false) const;
  FTransform FloorDockPose(float Standoff=0.f) const;
  UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Autonomy",meta=(AllowPrivateAccess="true")) int32 PickupEntryQuarterTurns=0;

@@ -156,9 +156,12 @@ bool AWarehouseForklift::BeginRecovery(EWarehouseAIState From,const FString& Rea
  case EWarehouseAIState::AlignVehicle:
   if (!IsValid(TargetPallet)) { FaultAI(TEXT("TARGET LOST")); return false; }
   RecoveryResume=EWarehouseAIState::PlanPickup; bRecoveryNeedsRoute=false; break;
+ case EWarehouseAIState::DepartPickup:
+  // Empty tines leaving a load that could not be lifted: finish backing out, then lower and hand the job back.
+  if (bAbandonPickup) { RecoveryResume=EWarehouseAIState::TravelHeight; bRecoveryNeedsRoute=false; break; }
+  [[fallthrough]];
  case EWarehouseAIState::PlanDelivery:
  case EWarehouseAIState::NavigateDelivery:
- case EWarehouseAIState::DepartPickup:
  case EWarehouseAIState::AlignUnload:
   RecoveryGoal=PalletApproach(ActiveJob.Destination,220);
   RecoveryResume=EWarehouseAIState::NavigateDelivery; break;

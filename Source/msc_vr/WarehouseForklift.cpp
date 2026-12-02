@@ -379,6 +379,8 @@ bool AWarehouseForklift::ClearToMove(FVector Delta, bool LiftOnly)
    (Part==CarriageBody || Part->GetName().StartsWith(TEXT("Fork"))) && (AIState==EWarehouseAIState::InsertFork ||
    AIState==EWarehouseAIState::CorrectFork || AIState==EWarehouseAIState::VerifyInsertion ||
    AIState==EWarehouseAIState::WithdrawFork ||
+   // Empty tines sliding back out of a load left in place (no slot headroom to lift it) touch only that pallet.
+   (AIState==EWarehouseAIState::DepartPickup && bAbandonPickup) ||
    // A grounded handoff clears bSupportingPallet before the tines finish
    // lowering. Their intended target contact is still mechanical; cached
    // pallet surfaces must not be mistaken for a new obstacle during release.
@@ -421,8 +423,22 @@ bool AWarehouseForklift::ClearToMove(FVector Delta, bool LiftOnly)
    // A PLC-certified lift gap produces a sloped tyre/edge normal and a small
    // physical sag. It must be tested before the flat-ground normal filter;
    // this narrow check still requires two actual aligned bearing surfaces.
-   if (!LiftOnly && Wheels.Contains(Part) && PartDelta.Z>=-.001f &&
-       IsValid(Elevator) && Elevator->IsCertifiedLandingSeam(this,Part,Hit)) continue;
+   if (!LiftOnly && Wheels.Contains(Part) && PartDelta.Z>=-.001f && IsValid(Elevator))
+   {
+    // A tyre already resting across the 6 cm gap starts the sweep 0.1 mm inside the slab edge, and Chaos then
+    // returns a depenetration normal (s2 L3 boarding, 2026-12-02: Z 0.483 vs geometric 0.92), so the certified
+    // seam was braked as an obstacle for 30 s. A cylinder touches an edge along the line from that edge to its
+    // axle, so use that rolling-plane normal; every other certified-seam condition is unchanged.
+    FHitResult Seam=Hit;
+    if (Hit.bStartPenetrating)
+    {
+     const FVector Axle=GetActorRightVector();
+     FVector Normal=Part->GetComponentLocation()-Hit.ImpactPoint;
+     Normal-=Axle*FVector::DotProduct(Normal,Axle);
+     if (Normal.Normalize()) Seam.Normal=Seam.ImpactNormal=Normal;
+    }
+    if (Elevator->IsCertifiedLandingSeam(this,Part,Seam)) continue;
+   }
    // A rolling tyre's convex sweep can return a slightly tilted wheel normal
    // against a flat floor. Confirm its actual bearing surface instead of
    // treating that ordinary rolling contact as an inward obstacle.
