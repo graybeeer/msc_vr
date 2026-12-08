@@ -1073,17 +1073,26 @@ bool AWarehouseForklift::FollowRoute(float Speed,float Dt)
  // Hybrid routes keep following the path to each stretch's end: the 20cm/s point chase below cost 4s per stop and could hunt for 30s.
  // A stretch inside the route only hands over, so it ends once the vehicle has stopped close by, or has passed the end.
  const bool HybridTravel=bRouteFromHybrid && (AIState==EWarehouseAIState::NavigatePickup || AIState==EWarehouseAIState::NavigateDelivery || AIState==EWarehouseAIState::NavigateParking);
- if (HybridTravel && SegmentEnd<PlannedRoute.Num()-1)
+ // A bend or direction change before the landing is a travel waypoint. Using
+ // the final landing's axle alignment here can repeatedly undo the turn
+ // because the real pivot shifts the chassis origin by a few centimetres.
+ const bool LandingTravelSegment=bRouteFromHybrid && AIState==EWarehouseAIState::ElevatorApproach &&
+  !ElevatorQueuePose.IsSet() && !bTrafficYielding && SegmentEnd<PlannedRoute.Num()-1;
+ if ((HybridTravel || LandingTravelSegment) && SegmentEnd<PlannedRoute.Num()-1)
  {
   const float Along=FVector::DotProduct(GoalPose.GetLocation()-Pose.GetLocation(),GoalPose.GetUnitAxis(EAxis::X))*(Goal.bReverse ? -1.f : 1.f);
-  if (Remaining<12.f || (Remaining<150.f && Along<0.f))
+  if (Remaining<12.f || (HybridTravel && Remaining<150.f && Along<0.f))
   {
    BrakeDrive();
-   if (FMath::Abs(CurrentSpeedCm)<2.f) { RouteIndex=SegmentEnd+1;bRouteTurning=false; }
+   const float StopSpeed=LandingTravelSegment ? 1.f : 2.f;
+   if (FMath::Abs(CurrentSpeedCm)<StopSpeed &&
+       (!LandingTravelSegment || !ChassisBody || ChassisBody->GetPhysicsAngularVelocityInDegrees().Size()<.5f))
+   { RouteIndex=SegmentEnd+1;bRouteTurning=false; }
    return false;
   }
  }
- if (!HybridTravel && Remaining<(IntermediatePivot || RelaxedAlign ? 25.f : 80.f) && Wheels.Num()>=3 && AIState!=EWarehouseAIState::AlignUnload)
+ if (!HybridTravel && !LandingTravelSegment && Remaining<(IntermediatePivot || RelaxedAlign ? 25.f : 80.f) &&
+     Wheels.Num()>=3 && AIState!=EWarehouseAIState::AlignUnload)
  {
   // Finish a lane pose at the real load-wheel axle. Rotating at the actor
   // origin moved the origin away from the goal and repeatedly replanned tiny
@@ -2384,7 +2393,15 @@ void AWarehouseForklift::AdvanceAutonomy(float Dt)
    else SetStatus(TEXT("ELEVATOR APPROACH BLOCKED - WAIT / REPLAN"));
    break;
   }
-  if (!MovePrecise(Landing.GetLocation(),5,Dt)) break;
+  // The route already settles inside the landing's position window. A second
+  // one-centimetre point chase can turn the chassis away from the entry line.
+  const FVector LandingOffset=Landing.GetLocation()-GetActorLocation();
+  if (LandingOffset.SizeSquared2D()<FMath::Square(5.f) && FMath::Abs(LandingOffset.Z)<1.f)
+  {
+   BrakeDrive();
+   if (FMath::Abs(CurrentSpeedCm)>=1.f) break;
+  }
+  else if (!MovePrecise(Landing.GetLocation(),5,Dt)) break;
   // Boarding drives along the authored forward axis. Square the chassis to
   // that heading once it is stopped at the landing.
   const float YawError=FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw,Landing.Rotator().Yaw);
